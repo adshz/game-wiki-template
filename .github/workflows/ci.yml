@@ -61,6 +61,13 @@ jobs:
           # flow. Everything below is optional except SITE_URL; empty =
           # that feature stays disabled, matching .env.example's defaults.
           SITE_URL: ${{ vars.SITE_URL || 'https://anvilwiki.pages.dev' }}
+          PUBLIC_AD_PROVIDER: ${{ vars.PUBLIC_AD_PROVIDER }}
+          PUBLIC_ADSTERRA_NATIVE: ${{ vars.PUBLIC_ADSTERRA_NATIVE }}
+          PUBLIC_ADSTERRA_300x250: ${{ vars.PUBLIC_ADSTERRA_300X250 }}
+          PUBLIC_ADSTERRA_728x90: ${{ vars.PUBLIC_ADSTERRA_728X90 }}
+          PUBLIC_ADSTERRA_320x50: ${{ vars.PUBLIC_ADSTERRA_320X50 }}
+          PUBLIC_ADSTERRA_NATIVE_HEIGHT: ${{ vars.PUBLIC_ADSTERRA_NATIVE_HEIGHT }}
+          PUBLIC_ADSTERRA_SANDBOX: ${{ vars.PUBLIC_ADSTERRA_SANDBOX }}
           PUBLIC_ADSENSE_CLIENT: ${{ vars.PUBLIC_ADSENSE_CLIENT }}
           PUBLIC_ADSENSE_SLOT_STICKY: ${{ vars.PUBLIC_ADSENSE_SLOT_STICKY }}
           PUBLIC_ADSENSE_SLOT_SIDEBAR: ${{ vars.PUBLIC_ADSENSE_SLOT_SIDEBAR }}
@@ -84,6 +91,12 @@ jobs:
 
       - name: i18n coverage (report only)
         run: pnpm check-i18n
+
+      # Ad provider switch: builds none / adsterra / adsense with dummy keys
+      # into a temp folder and checks the HTML, then checks the consent gate
+      # in headless Chrome (no real ad host is contacted). Does not touch dist/.
+      - name: Ads (provider switch, consent gate, CLS)
+        run: pnpm check-ads
 
       # Consumed by cd.yml, which is triggered by this workflow's
       # completion — CI never deploys itself, see cd.yml for that half.

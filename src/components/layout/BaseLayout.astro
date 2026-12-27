@@ -17,6 +17,7 @@ import { organizationJsonLd } from '~/lib/seo';
 import JsonLd from '~/components/seo/JsonLd.astro';
 import CookieConsent from './CookieConsent.astro';
 import { getUi } from '~/i18n/ui';
+import { adsEnabled, resolveAdConfig } from '~/lib/ads';
 
 interface Props {
   title: string;
@@ -103,14 +104,26 @@ const xDefaultHref = defaultAlt
 const gaId = import.meta.env.PUBLIC_GA_ID as string | undefined;
 const cfBeaconToken = import.meta.env.PUBLIC_CF_BEACON_TOKEN as string | undefined;
 const gscVerification = import.meta.env.PUBLIC_GSC_VERIFICATION as string | undefined;
-const adsenseClient = import.meta.env.PUBLIC_ADSENSE_CLIENT as string | undefined;
+// Ads: one provider at a time (PUBLIC_AD_PROVIDER). The AdSense loader is only
+// injected when the provider is adsense; Adsterra has no global script at all
+// (each slot loads its own unit, see AdsterraSlot). Provider off = no trace.
+const adConfig = resolveAdConfig(import.meta.env);
+for (const w of adConfig.warnings) console.warn(`[ads] ${w}`);
+const adsenseClient =
+  adConfig.provider === 'adsense' && adsEnabled(adConfig) ? adConfig.adsense.client : undefined;
+const adsterraOn = adConfig.provider === 'adsterra' && adsEnabled(adConfig);
+const needsConsent = !!(gaId || adsenseClient || adsterraOn);
 
 // Consent banner labels (locale JSON `shared.*`; hardcoded fallbacks for a
 // locale whose JSON hasn't been translated yet).
 const sharedStrings = getUi(locale).shared as unknown as Record<string, any>;
 const consentLabels = {
   title: sharedStrings.consentTitle ?? 'Cookies',
-  text: sharedStrings.consentText ?? 'We use cookies for analytics and ads.',
+  // The banner names the ad network when it is Adsterra (informed consent).
+  text: adsterraOn
+    ? (sharedStrings.consentTextAdsterra ??
+      'We use cookies for analytics and for ads served by Adsterra.')
+    : (sharedStrings.consentText ?? 'We use cookies for analytics and ads.'),
   accept: sharedStrings.accept ?? 'Accept',
   decline: sharedStrings.decline ?? 'Decline',
 };
@@ -196,36 +209,78 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
     {/*
       Analytics / AdSense are injected DYNAMICALLY (consent-gated).
       BaseLayout only defines the loader; CookieConsent.astro calls it after
-      the visitor accepts. See GDPR note in AGENTS.md. No tracking env vars
+      the visitor accepts. Each tracker registers itself in its own block, so
+      a tracker that is off leaves no code behind. See GDPR note in AGENTS.md. No tracking env vars
       → this block renders nothing → zero JS.
     */}
-    {(gaId || adsenseClient) && (
-      <script is:inline define:vars={{ gaId, adsenseClient }}>
+    {needsConsent && (
+      <script is:inline>
+        window.__awOnConsent = [];
         window.__awLoadTrackers = () => {
           if (window.__awTrackersLoaded) return;
           window.__awTrackersLoaded = true;
-          if (gaId) {
-            const s = document.createElement('script');
-            s.async = true;
-            s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
-            document.head.appendChild(s);
-            window.dataLayer = window.dataLayer || [];
-            function gtag() {
-              dataLayer.push(arguments);
-            }
-            gtag('js', new Date());
-            gtag('config', gaId);
-          }
-          if (adsenseClient) {
-            const s = document.createElement('script');
-            s.async = true;
-            s.crossOrigin = 'anonymous';
-            s.src =
-              'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' +
-              adsenseClient;
-            document.head.appendChild(s);
-          }
+          // Consent signal for anything that waits on it (ad slots).
+          window.__awConsent = true;
+          for (const load of window.__awOnConsent) load();
+          document.dispatchEvent(new Event('aw:consent'));
         };
+      </script>
+    )}
+    {gaId && (
+      <script is:inline define:vars={{ gaId }}>
+        window.__awOnConsent.push(() => {
+          const s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
+          document.head.appendChild(s);
+          window.dataLayer = window.dataLayer || [];
+          function gtag() {
+            dataLayer.push(arguments);
+          }
+          gtag('js', new Date());
+          gtag('config', gaId);
+        });
+      </script>
+    )}
+    {adsenseClient && (
+      <script is:inline define:vars={{ adsenseClient }}>
+        window.__awOnConsent.push(() => {
+          const s = document.createElement('script');
+          s.async = true;
+          s.crossOrigin = 'anonymous';
+          s.src =
+            'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' +
+            adsenseClient;
+          document.head.appendChild(s);
+        });
+      </script>
+    )}
+
+    {/*
+      Adsterra slots: hidden until consent (a visitor who declines never sees
+      an empty ad box). A returning visitor who already accepted gets the
+      class before first paint, so the reserved boxes are in the first layout
+      (CLS 0). While the fixed sticky bar shows (desktop only) the back-to-top
+      button moves up by transform and the page end is padded — neither moves
+      visible content.
+    */}
+    {adsterraOn && (
+      <style is:inline>
+        html:not(.aw-ads-on) .aw-ad{display:none!important}
+        .aw-ad-native{height:var(--aw-ad-h)}
+        @media (min-width:768px){.aw-ad-native{height:var(--aw-ad-h-md)}}
+        @media (min-width:768px){
+          html.aw-ads-on.aw-sticky-on #back-to-top{transform:translateY(-8.25rem)}
+          html.aw-ads-on.aw-sticky-on body{padding-bottom:8.5rem}
+        }
+      </style>
+      <script is:inline>
+        try {
+          if (localStorage.getItem('aw-cookie-consent') === 'accepted')
+            document.documentElement.classList.add('aw-ads-on');
+        } catch {
+          /* storage unavailable */
+        }
       </script>
     )}
 
@@ -289,7 +344,7 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
   <body class="min-h-screen bg-background text-foreground antialiased">
     <slot />
     {/* Consent banner — only rendered when tracking env vars are set. */}
-    {(gaId || adsenseClient) && (
+    {needsConsent && (
       <CookieConsent
         labels={{
           title: consentLabels.title,

@@ -104,6 +104,8 @@
     "open": "Open",
     "playVideo": "Play video",
     "closeAd": "Close ad",
+    "adLabel": "Advertisement",
+    "consentTextAdsterra": "We use cookies for analytics and for ads served by Adsterra to keep this site free.",
     "toggleTheme": "Toggle theme",
     "fallbackNotice": "English fallback",
     "copyQuickAnswer": "Copy quick answer",

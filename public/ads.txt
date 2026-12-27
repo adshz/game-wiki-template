@@ -1,3 +1,5 @@
 # ads.txt — authorized digital sellers.
 # Replace with your actual Google AdSense publisher ID (ca-pub-XXXXXXXXXXXXXXXX) when monetizing.
+# Adsterra: add lines here ONLY if your Adsterra dashboard gives you ads.txt lines for this site.
+# Do not copy lines from anywhere else.
 # Learn more: https://iabtechlab.com/ads-txt/

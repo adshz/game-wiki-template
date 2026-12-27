@@ -1,22 +1,41 @@
 ---
 /**
- * SidebarAd — desktop-only fixed sidebar ad (AdSense).
+ * SidebarAd — desktop-only sidebar ad, shown by WikiSidebar in its full
+ * (non-compact) mode.
  *
- * Gated on PUBLIC_ADSENSE_CLIENT + PUBLIC_ADSENSE_SLOT_SIDEBAR:
- * either empty = nothing rendered.
+ *   - adsterra → 300x250 banner (PUBLIC_ADSTERRA_300x250)
+ *   - adsense  → PUBLIC_ADSENSE_CLIENT + PUBLIC_ADSENSE_SLOT_SIDEBAR
+ *   - none, or the key is empty → nothing rendered
+ *
+ * Note: article pages use the compact sidebar (it shares the rail with the
+ * table of contents), so this unit does not appear there — the article
+ * already carries its three units (see planArticleAds in src/lib/ads.ts).
  */
 import AdSenseSlot from './AdSenseSlot.astro';
+import AdsterraSlot from './AdsterraSlot.astro';
+import { resolveAdConfig } from '~/lib/ads';
 
-const client = import.meta.env.PUBLIC_ADSENSE_CLIENT as string | undefined;
-const slot = import.meta.env.PUBLIC_ADSENSE_SLOT_SIDEBAR as string | undefined;
-const show = !!(client && slot);
+const config = resolveAdConfig(import.meta.env);
+const showAdsense =
+  config.provider === 'adsense' && !!config.adsense.client && !!config.adsense.slots.sidebar;
+const showAdsterra = config.provider === 'adsterra' && !!config.adsterra.units['300x250'];
 ---
 
 {
-  show && (
+  showAdsense && (
     <aside class="hidden w-[160px] shrink-0 lg:block">
       <div class="sticky top-20 space-y-4">
         <AdSenseSlot position="sidebar" />
+      </div>
+    </aside>
+  )
+}
+
+{
+  showAdsterra && (
+    <aside class="hidden w-[300px] shrink-0 lg:block">
+      <div class="sticky top-20">
+        <AdsterraSlot format="300x250" position="sidebar" />
       </div>
     </aside>
   )

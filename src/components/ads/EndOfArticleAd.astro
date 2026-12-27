@@ -1,0 +1,37 @@
+---
+/**
+ * EndOfArticleAd — the unit after the article body, before related articles.
+ *
+ *   - adsterra → Native Banner (PUBLIC_ADSTERRA_NATIVE)
+ *   - adsense  → the responsive in-content unit (PUBLIC_ADSENSE_CLIENT +
+ *                PUBLIC_ADSENSE_SLOT_INCONTENT), same place it always had
+ *   - none, or the key is empty → nothing rendered
+ */
+import AdSenseSlot from './AdSenseSlot.astro';
+import AdsterraSlot from './AdsterraSlot.astro';
+import { resolveAdConfig } from '~/lib/ads';
+import { getUi } from '~/i18n/ui';
+import { isLocale } from '~/i18n/routing';
+
+const config = resolveAdConfig(import.meta.env);
+const showAdsense =
+  config.provider === 'adsense' && !!config.adsense.client && !!config.adsense.slots.incontent;
+
+const current = Astro.currentLocale;
+const shared =
+  current && isLocale(current)
+    ? ((getUi(current).shared ?? {}) as unknown as Record<string, string>)
+    : {};
+const label = shared.adLabel ?? 'Advertisement';
+---
+
+{config.provider === 'adsterra' && <AdsterraSlot format="native" position="end-of-article" class="my-8" />}
+
+{
+  showAdsense && (
+    <div class="my-8 flex flex-col items-center">
+      <span class="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span>
+      <AdSenseSlot position="incontent" />
+    </div>
+  )
+}

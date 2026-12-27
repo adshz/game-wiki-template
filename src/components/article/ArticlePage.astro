@@ -16,6 +16,11 @@ import { Icon } from 'astro-icon/components';
 import { render } from 'astro:content';
 import LocaleLayout from '~/components/layout/LocaleLayout.astro';
 import InContentAd from '~/components/ads/InContentAd.astro';
+import EndOfArticleAd from '~/components/ads/EndOfArticleAd.astro';
+import AdsterraSlot from '~/components/ads/AdsterraSlot.astro';
+import AdAnchorNone from '~/components/ads/AdAnchorNone.astro';
+import { countWords, planArticleAds, resolveAdConfig } from '~/lib/ads';
+import { AD_ANCHOR_TAG } from '~/lib/rehype-ad-anchor';
 import Comments from '~/components/article/Comments.astro';
 import TableOfContents from '~/components/article/TableOfContents.astro';
 import ShareButton from '~/components/article/ShareButton.astro';
@@ -88,6 +93,18 @@ const readMinutes = CJK_LOCALES.includes(servedLocale)
   ? Math.max(1, Math.ceil(bodyText.replace(/\s+/g, '').length / 400))
   : Math.max(1, Math.ceil(bodyText.trim().split(/\s+/).filter(Boolean).length / 200));
 
+// Ad plan for this page: none under ~300 words, at most 3 units per viewport.
+// Words = body plus the structured data the page renders (summary, codes).
+const adWords =
+  countWords(bodyText, servedLocale) +
+  countWords(
+    [summary ?? '', ...(entry.data.codes ?? []).map((c: { code: string; reward?: string }) => `${c.code} ${c.reward ?? ''}`)].join(' '),
+    servedLocale,
+  );
+const adPlan = planArticleAds(resolveAdConfig(import.meta.env), { words: adWords });
+// The mid-article marker (rehype-ad-anchor) becomes the slot, or nothing.
+const contentComponents = { [AD_ANCHOR_TAG]: adPlan.inContent ? InContentAd : AdAnchorNone };
+
 // Prev/next within the same category (newest-first list → newer = idx-1).
 const categoryEntries = await getEntriesByCategory(category, locale);
 const currentIdx = categoryEntries.findIndex((e) => parseEntryId(e.id)?.slug === slug);
@@ -146,6 +163,7 @@ const jsonLd = [
   articlePublished={entry.data.date}
   articleModified={entry.data.lastModified}
   contentLocale={servedLocale}
+  stickyAd={adPlan.sticky}
 >
   {/* Reading progress bar (top edge) */}
   <div class="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5" aria-hidden="true">
@@ -284,6 +302,10 @@ const jsonLd = [
       />
     )}
 
+    {/* End of the first-screen cards: the sticky ad waits until this has
+        scrolled out of view, so no ad sits above the quick answer / codes card. */}
+    {adPlan.stickyWaitsForFirstScreen && <div data-aw-first-screen-end aria-hidden="true"></div>}
+
     {/* Mobile TOC (collapsible) — desktop TOC is sticky in the sidebar area */}
     <div class="mt-6 lg:hidden">
       <TableOfContents headings={headings} heading={shared.onThisPage} />
@@ -294,7 +316,7 @@ const jsonLd = [
       class="prose prose-lg mt-8 max-w-none dark:prose-invert prose-headings:scroll-mt-20 prose-a:text-nav"
       data-pagefind-body
     >
-      <Content />
+      <Content components={contentComponents} />
     </div>
 
     {/* Fallback videos — only IDs NOT inlined in the body via <Video/>.
@@ -331,8 +353,8 @@ const jsonLd = [
       )
     }
 
-    {/* In-content ad before related articles */}
-    <InContentAd />
+    {/* End-of-article ad, before related articles */}
+    {adPlan.endOfArticle && <EndOfArticleAd />}
 
     {/* Related */}
     {
@@ -380,6 +402,11 @@ const jsonLd = [
           </a>
         )}
       </nav>
+    )}
+
+    {/* Mobile-only 320x50 (Adsterra), well below the article body */}
+    {adPlan.mobileBanner && (
+      <AdsterraSlot format="320x50" position="mobile-banner" class="mt-10 md:hidden" />
     )}
 
     {/* Helpful feedback — no backend; thanks message + nudge to comments */}

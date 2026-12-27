@@ -1,28 +1,17 @@
 ---
 /**
- * InContentAd — a page-internal ad slot (e.g. between article sections).
+ * InContentAd — the mid-article unit.
  *
- * Renders a Google AdSense responsive unit (AdSense decides the best size
- * for the viewport). Gated on PUBLIC_ADSENSE_CLIENT + PUBLIC_ADSENSE_SLOT_INCONTENT:
- * either empty = nothing rendered.
+ * ArticlePage maps the `<aw-ad-anchor>` element (inserted before a middle H2
+ * by src/lib/rehype-ad-anchor.ts) to this component, so the slot is part of
+ * the static article HTML with its size reserved.
  *
- * Unlike StickyBanner, this is not sticky; it sits inline with content.
+ *   - adsterra → 300x250 banner (PUBLIC_ADSTERRA_300x250)
+ *   - adsense  → nothing here; the AdSense in-content slot keeps its place
+ *                after the article body (EndOfArticleAd)
+ *   - none     → nothing
  */
-import AdSenseSlot from './AdSenseSlot.astro';
-
-interface Props {
-  /** Optional label above the ad (for disclosure). */
-  label?: string;
-}
-const { label = 'Advertisement' } = Astro.props;
-
-const client = import.meta.env.PUBLIC_ADSENSE_CLIENT as string | undefined;
-const slot = import.meta.env.PUBLIC_ADSENSE_SLOT_INCONTENT as string | undefined;
-const show = !!(client && slot);
+import AdsterraSlot from './AdsterraSlot.astro';
 ---
-{show && (
-  <div class="my-8 flex flex-col items-center">
-    <span class="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span>
-    <AdSenseSlot position="incontent" />
-  </div>
-)}
+
+<AdsterraSlot format="300x250" position="in-content" class="my-8" />

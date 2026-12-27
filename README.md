@@ -49,7 +49,7 @@ AnvilWiki 是一个**游戏 SEO 内容站模板**——用来快速搭建围绕�
 
 ### 核心特性
 
-- 💰 **广告收入 100% 归你**：内置 Google AdSense 广告位（3 个位置，env 驱动，默认关闭）——无平台抽成，和托管 wiki 农场完全不同
+- 💰 **广告收入 100% 归你**：内置 Google AdSense 广告位（3 个位置，env 驱动，默认关闭；也可一键切换到 Adsterra，见 `docs/ads.md`）——无平台抽成，和托管 wiki 农场完全不同
 - 🔍 **SEO 工程化**：sitemap（含 lastmod）/ JSON-LD（含 VideoGame）/ hreflang / robots / 文章 TOC / Quick Answer 摘要块 / llms.txt（AI 搜索），全部代码自动生成
 - ⚡ **极快**：Astro 零 JS 优先，Lighthouse 全 100（Performance / Accessibility / Best Practices / SEO）
 - 🌐 **Cloudflare 原生**：纯静态输出，零适配器，免费无限带宽
@@ -165,7 +165,7 @@ Built on **Astro + Cloudflare Pages**: pure static output, zero adapters, free u
 
 ### Key Features
 
-- 💰 **100% your ad revenue**: Built-in Google AdSense slots (3 positions, env-driven, off by default) — no platform cut, unlike hosted wiki farms
+- 💰 **100% your ad revenue**: Built-in Google AdSense slots (3 positions, env-driven, off by default; one env switch to Adsterra where AdSense is not available, see `docs/ads.md`) — no platform cut, unlike hosted wiki farms
 - 🔍 **SEO engineering**: sitemap (with lastmod) / JSON-LD (incl. VideoGame) / hreflang / robots / article TOC / Quick Answer blocks / llms.txt (AI search) — all auto-generated
 - ⚡ **Blazing fast**: Astro zero-JS by default, Lighthouse 4×100 (Performance / Accessibility / Best Practices / SEO)
 - 🌐 **Cloudflare native**: Pure static output, zero adapters, free unlimited bandwidth

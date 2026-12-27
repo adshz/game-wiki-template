@@ -104,6 +104,8 @@
     "open": "開く",
     "playVideo": "動画を再生",
     "closeAd": "広告を閉じる",
+    "adLabel": "広告",
+    "consentTextAdsterra": "当サイトは無料運営のため、分析と Adsterra が配信する広告に Cookie を使用します。",
     "toggleTheme": "テーマを切り替える",
     "fallbackNotice": "英語フォールバック",
     "copyQuickAnswer": "クイック回答をコピー",

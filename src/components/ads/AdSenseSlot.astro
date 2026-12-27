@@ -8,7 +8,8 @@
  *   - sidebar  → PUBLIC_ADSENSE_SLOT_SIDEBAR
  *   - incontent→ PUBLIC_ADSENSE_SLOT_INCONTENT
  *
- * When client OR the position's slot ID is empty, the component renders
+ * When PUBLIC_AD_PROVIDER is not adsense (explicitly, or unset with no
+ * AdSense client), or client OR the position's slot ID is empty, it renders
  * nothing — beginners can deploy with no ads configured and the site
  * works fine (template's out-of-box Lighthouse 4×100 contract).
  *
@@ -21,6 +22,8 @@
  *   <AdSenseSlot position="sidebar" />
  *   <AdSenseSlot position="incontent" />
  */
+import { resolveAdConfig } from '~/lib/ads';
+
 interface Props {
   /** Where the ad lives — maps to a PUBLIC_ADSENSE_SLOT_* env var. */
   position: 'sticky' | 'sidebar' | 'incontent';
@@ -39,7 +42,9 @@ const positionToEnv: Record<Props['position'], string> = {
 };
 
 const { position, format = 'auto', responsive = true, class: className = '' } = Astro.props;
-const client = import.meta.env.PUBLIC_ADSENSE_CLIENT as string | undefined;
+// Only when the provider is adsense (PUBLIC_AD_PROVIDER, see src/lib/ads.ts).
+const adsenseOn = resolveAdConfig(import.meta.env).provider === 'adsense';
+const client = adsenseOn ? (import.meta.env.PUBLIC_ADSENSE_CLIENT as string | undefined) : undefined;
 const slot = import.meta.env[positionToEnv[position]] as string | undefined;
 ---
 

@@ -31,8 +31,14 @@ interface Props {
   /** Article dates for og article:published/modified_time — forwarded to BaseLayout. */
   articlePublished?: Date;
   articleModified?: Date;
+  /**
+   * Page passes the ad policy (planArticleAds: article with enough words and
+   * a sticky unit configured). Default false — legal pages, lists and the
+   * home page never get the sticky banner.
+   */
+  stickyAd?: boolean;
 }
-const { locale, availableLocales, ...rest } = Astro.props;
+const { locale, availableLocales, stickyAd = false, ...rest } = Astro.props;
 const currentPath = Astro.url.pathname;
 const shared = getUi(locale).shared as unknown as Record<string, any>;
 ---
@@ -46,7 +52,7 @@ const shared = getUi(locale).shared as unknown as Record<string, any>;
     {shared.skipToContent ?? 'Skip to content'}
   </a>
   <SiteHeader locale={locale} currentPath={currentPath} availableLocales={availableLocales} />
-  <StickyBanner />
+  {stickyAd && <StickyBanner />}
   <main id="main" class="mx-auto min-h-[calc(100vh-3.5rem)] max-w-7xl px-4 py-8">
     <slot />
   </main>

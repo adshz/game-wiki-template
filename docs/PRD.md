@@ -1053,6 +1053,8 @@ const show = !!(client && slot);
 </script>
 ```
 
+> **v1.10 起：广告网络开关。** `PUBLIC_AD_PROVIDER` = `none` / `adsense` / `adsterra`，同一时间只启用一个网络（留空：配置了 `PUBLIC_ADSENSE_CLIENT` 则为 `adsense`，否则 `none`）。AdSense 优先，Adsterra（仅 Native Banner 与标准 Banner）是 AdSense 无法投放的站点的备选；切换只改这一个变量，未启用的网络不留任何标记、脚本或隐私文案。两个网络共用同一套页面规则（仅 ≥300 词的文章页、每屏最多 3 个、预留高度、同意后才加载）。本章其余小节描述 AdSense 的实现；Adsterra 的用法见 [`docs/ads.md`](./ads.md)，各项设计取舍见 [`docs/ad-provider-decisions.md`](./ad-provider-decisions.md)。下表中 InContent 位置现由 `EndOfArticleAd.astro` 渲染（位置不变）。
+
 ### 10.5 环境变量驱动
 
 广告配置全部走环境变量，**4 个变量全填才显示广告，任一为空对应位置不渲染**。新手部署时广告位是空的，不报错；接入广告时填 env 即生效。
