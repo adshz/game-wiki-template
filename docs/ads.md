@@ -12,7 +12,7 @@ Env values are read at build time: set them in `.env` for a local build or as Gi
 
 ## Rules both networks follow
 
-- Ads appear only on article pages with at least about 300 words. Never on the home page, list pages, tag pages, legal pages or the 404 page.
+- Ads appear only on article pages with at least about 300 words, counted on the page as rendered (so a page built from tables and other components counts in full). Never on the home page, list pages, tag pages, legal pages or the 404 page.
 - At most 3 ad units on a screen.
 - Every slot has an "Advertisement" label and reserves its exact size, so the page does not move when an ad arrives.
 - No ad sits above the quick answer, codes card or boss card on the first screen.

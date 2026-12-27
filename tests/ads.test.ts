@@ -12,6 +12,7 @@ import {
   MAX_AD_UNITS_PER_PAGE,
   MIN_AD_PAGE_WORDS,
   adsEnabled,
+  countHtmlWords,
   countWords,
   parseAdsterraValue,
   planArticleAds,
@@ -204,6 +205,31 @@ describe('page policy', () => {
       ),
     ).toBe(5);
     expect(countWords('あ'.repeat(600), 'ja')).toBe(300);
+  });
+});
+
+describe('rendered word count', () => {
+  it('counts the text a reader sees, not markup, scripts, styles, SVG or entities', () => {
+    const html = `
+      <h2 id="a">Pet odds</h2>
+      <table><tr><th>Pet</th><th>Chance</th></tr><tr><td>Golden&nbsp;Cat</td><td>1 in 500</td></tr></table>
+      <script>var ignored = "these words do not count";</script>
+      <style>.x{color:red}</style>
+      <svg viewBox="0 0 1 1"><title>icon words</title><path d="M0 0"/></svg>
+      <p class="note">Updated &amp; checked</p>`;
+    // Pet odds | Pet Chance | Golden Cat | 1 in 500 | Updated checked
+    expect(countHtmlWords(html)).toBe(11);
+  });
+
+  it('a page of component output passes the minimum even when its source would not', () => {
+    const source = "import Table from '~/components/Table.astro';\n\n## Odds\n\n<Table />";
+    const rendered = `<h2>Odds</h2><table>${'<tr><td>Pet name</td><td>one in five hundred</td></tr>'.repeat(60)}</table>`;
+    expect(countWords(source)).toBeLessThan(MIN_AD_PAGE_WORDS);
+    expect(countHtmlWords(rendered)).toBeGreaterThanOrEqual(MIN_AD_PAGE_WORDS);
+  });
+
+  it('CJK: two characters count as one word', () => {
+    expect(countHtmlWords(`<p>${'あ'.repeat(600)}</p>`, 'ja')).toBe(300);
   });
 });
 
