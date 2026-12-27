@@ -5,6 +5,14 @@ All notable changes to AnvilWiki are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+- `pnpm build` now runs `astro build --force`, so token-filled values (for example "Last verified" dates) never stay at a previous build's value when the MDX file is unchanged.
+
+### Docs
+- `docs/porting-a-live-site.md`: lessons from the ports (content cache, fonts: own files only and `font-display: optional`, sitemap home URL).
+
 ## [Unreleased]
 
 ## [1.9.0] — 2026-08-16
