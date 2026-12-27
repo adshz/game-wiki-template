@@ -21,6 +21,7 @@ import AdsterraSlot from '~/components/ads/AdsterraSlot.astro';
 import AdAnchorNone from '~/components/ads/AdAnchorNone.astro';
 import { countWords, planArticleAds, resolveAdConfig } from '~/lib/ads';
 import { AD_ANCHOR_TAG } from '~/lib/rehype-ad-anchor';
+import { countRenderedWords } from '~/lib/ad-words';
 import Comments from '~/components/article/Comments.astro';
 import TableOfContents from '~/components/article/TableOfContents.astro';
 import ShareButton from '~/components/article/ShareButton.astro';
@@ -101,7 +102,15 @@ const adWords =
     [summary ?? '', ...(entry.data.codes ?? []).map((c: { code: string; reward?: string }) => `${c.code} ${c.reward ?? ''}`)].join(' '),
     servedLocale,
   );
-const adPlan = planArticleAds(resolveAdConfig(import.meta.env), { words: adWords });
+// Pages built from components (data tables, tools) have far more words on the
+// page than in their MDX source, so the rendered body is counted too and the
+// larger number wins. Skipped when ads are off (no second render).
+const adConfig = resolveAdConfig(import.meta.env);
+const adPageWords =
+  adConfig.provider === 'none'
+    ? adWords
+    : Math.max(adWords, await countRenderedWords(Content, servedLocale));
+const adPlan = planArticleAds(adConfig, { words: adPageWords });
 // The mid-article marker (rehype-ad-anchor) becomes the slot, or nothing.
 const contentComponents = { [AD_ANCHOR_TAG]: adPlan.inContent ? InContentAd : AdAnchorNone };
 

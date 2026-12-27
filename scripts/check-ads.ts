@@ -11,6 +11,8 @@
  *   adsterra  → slots with label + reserved size on articles; none on legal
  *               pages, 404, lists, home or thin articles; at most 3 units per
  *               viewport; Privacy page and cookie banner name Adsterra
+ *   both ad providers → a page built from components (short MDX source,
+ *               300+ rendered words) still gets its slots
  *   adsense   (Adsterra keys still set) → AdSense units; zero Adsterra
  *               leftovers in any HTML or JS file (switching is one env change)
  *
@@ -81,6 +83,57 @@ function check(ok: boolean, what: string, detail = '') {
 // ─── Part 1: build matrix ────────────────────────────────────────────────
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'check-ads-'));
+
+// Fixture: an article whose MDX source is far under 300 words but whose
+// RENDERED page is well over it, because its content comes from a component
+// (the shape of a data-table page on a real wiki). It must get ad slots — the
+// 300-word rule measures the page, not the source. The two files exist only
+// while this script runs and are removed again on every kind of exit.
+const FIXTURE_COMPONENT = path.join(ROOT, 'src/components/mdx/AdsCheckFixtureWords.astro');
+const FIXTURE_ARTICLE = path.join(ROOT, 'src/content/wiki/en/guides/ads-check-rendered-words.mdx');
+const COMPONENT_ARTICLE = 'guides/ads-check-rendered-words/index.html';
+function removeFixture() {
+  fs.rmSync(FIXTURE_COMPONENT, { force: true });
+  fs.rmSync(FIXTURE_ARTICLE, { force: true });
+}
+process.on('exit', removeFixture);
+process.on('SIGINT', () => process.exit(130));
+process.on('SIGTERM', () => process.exit(143));
+fs.writeFileSync(
+  FIXTURE_COMPONENT,
+  `---
+// Written by scripts/check-ads.ts for the length of one run. Safe to delete.
+const rows = Array.from({ length: 80 }, (_, i) => i + 1);
+---
+<table>
+  {rows.map((n) => (<tr><td>Fixture row {n}</td><td>one in five hundred</td></tr>))}
+</table>
+`,
+);
+fs.writeFileSync(
+  FIXTURE_ARTICLE,
+  `---
+title: 'Ads check fixture: component page'
+description: 'Temporary page written by scripts/check-ads.ts: short source, long rendered output. Safe to delete.'
+category: 'guides'
+date: 2026-08-06
+noindex: true
+tags: ['guide']
+---
+
+import Words from '~/components/mdx/AdsCheckFixtureWords.astro';
+
+Short source text.
+
+## First table
+
+<Words />
+
+## Second table
+
+<Words />
+`,
+);
 
 function build(name: string, env: Record<string, string>): string {
   const out = path.join(TMP, name);
@@ -239,6 +292,15 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
     !/data-aw-ad=/.test(read(adsterraDir, THIN_ARTICLE)),
     'adsterra: article under ~300 words has no slots',
   );
+  const componentPage = read(adsterraDir, COMPONENT_ARTICLE);
+  const componentSlots = [...componentPage.matchAll(/data-aw-ad="([a-z-]+)"/g)].map((m) => m[1]);
+  check(
+    ['in-content', 'end-of-article', 'sticky', 'mobile-banner'].every((s) =>
+      componentSlots.includes(s),
+    ),
+    'adsterra: component-built article (short source, 300+ rendered words) gets its slots',
+    componentSlots.join(',') || 'no slots',
+  );
 
   const privacy = read(adsterraDir, 'privacy-policy/index.html');
   check(
@@ -295,6 +357,10 @@ const adsenseDir = build('adsense', { PUBLIC_AD_PROVIDER: 'adsense' });
   check(
     !/<ins class="adsbygoogle/.test(read(adsenseDir, THIN_ARTICLE)),
     'adsense: article under ~300 words has no ad units',
+  );
+  check(
+    /<ins class="adsbygoogle/.test(read(adsenseDir, COMPONENT_ARTICLE)),
+    'adsense: component-built article (short source, 300+ rendered words) gets ad units',
   );
   check(
     !/Adsterra/.test(read(adsenseDir, 'privacy-policy/index.html')),

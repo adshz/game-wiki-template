@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pnpm check-ads` (also in CI): builds the three providers with dummy keys and verifies the HTML plus, in headless Chrome, that no ad host is requested before consent, the 3-unit cap and CLS 0. `tests/ads.test.ts` covers the policy.
 - `docs/ads.md` (how to switch ads on) and `docs/ad-provider-decisions.md` (design decisions and alternatives).
 
+### Fixed
+- **The 300-word ad rule now measures the rendered page**, not the MDX source alone (`src/lib/ad-words.ts`). Pages built from components (data tables, tools) were wrongly treated as thin: on the first pilot site 5 of 7 content pages got no slots. `pnpm check-ads` covers it with a temporary component-built fixture page.
+
 ### Changed
 - **Ad placement policy applies to AdSense too**: ads render only on article pages with at least ~300 words — no longer on the home page, lists, legal pages or thin articles (the AdSense sticky banner used to show on every page).
 - AdSense in-content unit is rendered by the new `EndOfArticleAd.astro` (same position); `InContentAd.astro` is now the mid-article slot.

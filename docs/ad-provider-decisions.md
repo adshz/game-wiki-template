@@ -42,11 +42,13 @@ How to use the feature: `docs/ads.md`.
 - Other options: leave AdSense behaviour untouched and gate only Adsterra.
 - Why: the quality contract in the brief is the template's, not Adsterra's, and "legal pages have no slots" is tested for both. This is a behaviour change for existing AdSense sites, listed in the changelog.
 
-**8. "About 300 words" = 300, counted from the article source plus the structured data the page shows (summary, codes and rewards).**
+**8. "About 300 words" = 300, counted on the page as rendered.** The article body is rendered a second time at build, to a string, and its visible text is counted (`src/lib/ad-words.ts`). The count from the MDX source plus summary and codes data is kept as a floor; the larger number wins.
 
-- Other options: count the rendered HTML (needs a second pass over the build); count the body only.
-- Why: cheap and predictable at build time. Body-only would undercount codes pages, whose main content is the codes table. For Japanese, Chinese and Korean two characters count as one word, the same ratio the reading-time estimate uses.
-- Consequence to know: the demo's English codes page (about 230 words) gets no ads. Short codes pages on real wikis will be the same until they have more text. That is the rule working, but it matters for revenue because codes pages draw the most visits.
+- Other options: count the MDX source only (the first version); a per-page frontmatter switch; measuring the previous build's HTML.
+- Why: the pilot showed the source-only count is wrong for real wikis. Pages built from data components (pet tables, egg odds, calculators) have 500 to 1,700 words on the page and under 300 in their source; on the first pilot site 5 of 7 content pages were treated as thin. Rendering the body again measures what the reader gets and needs no per-page setting.
+- Cost: every article body renders twice when a provider is on. Skipped entirely when the provider is `none`. If a body cannot be rendered on its own, the source count is used.
+- For Japanese, Chinese and Korean two characters count as one word, the same ratio the reading-time estimate uses.
+- The demo's English codes page still gets no ads: its codes table comes from frontmatter, and source plus table is about 230 words.
 
 ## Placement
 

@@ -9,7 +9,8 @@
  *   - An explicit value always wins (`none` + keys = no ads at all).
  *
  * Quality contract enforced here (both providers):
- *   - ads only on article pages with at least MIN_AD_PAGE_WORDS words
+ *   - ads only on article pages with at least MIN_AD_PAGE_WORDS words, counted
+ *     on the page as rendered (see ./ad-words), not on the MDX source alone
  *     (never on legal pages, the 404 page, lists or the home page);
  *   - at most MAX_AD_UNITS_PER_PAGE units per viewport;
  *   - an empty or malformed key renders nothing.
@@ -196,6 +197,20 @@ export function countWords(text: string, locale = 'en'): number {
     .replace(/[#*_`>|~[\]-]+/g, ' ');
   if (CJK_LOCALES.includes(locale)) return Math.floor(plain.replace(/\s+/g, '').length / 2);
   return plain.split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Word count of rendered HTML: the text a reader sees, without scripts,
+ * styles, inline SVG or entities. Used on the rendered article body (see
+ * ./ad-words) so pages built from components are measured by what is on the
+ * page, not by how short their MDX source is.
+ */
+export function countHtmlWords(html: string, locale = 'en'): number {
+  const text = html
+    .replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z0-9#]+;/gi, ' ');
+  return countWords(text, locale);
 }
 
 export interface ArticleAdPlan {
