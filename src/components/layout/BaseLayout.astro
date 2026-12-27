@@ -7,6 +7,7 @@
  *   - global <head>: charset, viewport, title template, description, og/twitter defaults
  *   - Organization JSON-LD (every page)
  *   - global styles
+ *   - web fonts from src/config/fonts.ts (FontFaces: font-display optional, preloads)
  *
  * Pages should wrap themselves in LocaleLayout (which wraps this), not call this directly.
  */
@@ -16,6 +17,7 @@ import { defaultLocale, locales, OG_LOCALE_MAP, type Locale } from '~/i18n/routi
 import { organizationJsonLd } from '~/lib/seo';
 import JsonLd from '~/components/seo/JsonLd.astro';
 import CookieConsent from './CookieConsent.astro';
+import FontFaces from './FontFaces.astro';
 import { getUi } from '~/i18n/ui';
 import { adsEnabled, resolveAdConfig } from '~/lib/ads';
 
@@ -138,6 +140,7 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <FontFaces />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />

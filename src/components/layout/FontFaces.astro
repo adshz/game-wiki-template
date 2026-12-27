@@ -1,0 +1,18 @@
+---
+/**
+ * FontFaces — @font-face rules and preload links from src/config/fonts.ts.
+ * Every face uses font-display: optional (no late swap, so no layout shift); only faces marked
+ * preload get a preload link. The build fails if a listed file is not our own or is missing.
+ */
+import path from 'node:path';
+import { fonts } from '~/config/fonts';
+import { fontFaceCss, preloadFiles, validateFonts } from '~/lib/fonts';
+
+const problems = validateFonts(fonts, path.join(process.cwd(), 'public'));
+if (problems.length) throw new Error(`src/config/fonts.ts:\n  - ${problems.join('\n  - ')}`);
+const css = fontFaceCss(fonts);
+const preloads = preloadFiles(fonts);
+---
+
+{preloads.map((file) => <link rel="preload" href={file} as="font" type="font/woff2" crossorigin />)}
+{css && <style is:inline set:html={css} />}

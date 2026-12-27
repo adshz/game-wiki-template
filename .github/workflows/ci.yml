@@ -42,6 +42,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Web fonts (own files, font-display optional, preload ≤ 2)
+        run: pnpm check-fonts
+
       - name: Config consistency (nav/locale 3-place check)
         run: pnpm check-config
         env:

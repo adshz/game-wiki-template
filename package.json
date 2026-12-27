@@ -53,7 +53,8 @@
     "refresh-audit": "tsx scripts/refresh-audit.ts",
     "check-permalinks": "tsx scripts/check-permalinks.ts",
     "check-url-parity": "tsx scripts/check-url-parity.ts",
-    "check-ads": "tsx scripts/check-ads.ts"
+    "check-ads": "tsx scripts/check-ads.ts",
+    "check-fonts": "tsx scripts/check-fonts.ts"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",

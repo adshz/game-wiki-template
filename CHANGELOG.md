@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Web font config** (`src/config/fonts.ts`, rendered by `FontFaces.astro` in `BaseLayout`): every face gets `font-display: optional`; only faces marked `preload` (at most 2) are preloaded; files must be our own `.woff2` under `/fonts/` and exist in `public/`, or the build fails. Prevents the late font swaps that caused desktop layout shift (0.10–0.52) on ported wikis.
+- `pnpm check-fonts` (also in CI): validates the font config and fails on any hand-written `@font-face` rule or font preload `<link>` in `src/`. `tests/fonts.test.ts` covers the rules. `docs/fonts.md` explains them and how to port a site's existing fonts.
 - **Ad provider switch** — `PUBLIC_AD_PROVIDER` = `none` | `adsense` | `adsterra` (unset: `adsense` if `PUBLIC_ADSENSE_CLIENT` is set, else `none`). AdSense stays the preferred network; switching a site between networks is one env change and the inactive one leaves no markup, script or Privacy text.
 - **Adsterra slots** (`AdsterraSlot.astro`, Native Banner + Banner only) with per-site keys `PUBLIC_ADSTERRA_NATIVE` / `_300x250` / `_728x90` / `_320x50`: mid-article 300x250, end-of-article Native, desktop-only sticky 728x90 (appears after the first-screen cards), mobile-only 320x50 near the page end. Each unit loads only after cookie consent and near the viewport, inside a fixed-size sandboxed iframe (CLS 0).
 - Privacy page and cookie banner name Adsterra while it is the provider; `shared.adLabel` and `shared.consentTextAdsterra` locale strings (en/ja).
