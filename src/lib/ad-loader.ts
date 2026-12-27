@@ -30,7 +30,9 @@ export const AD_SANDBOX =
 /** How long a unit gets to draw something before its slot is hidden. */
 export const NO_FILL_CHECK_MS = 5000;
 
-const SAFE_SRC = /^https:\/\/[a-z0-9.-]+\/[a-z0-9]{16,64}\/invoke\.js$/i;
+/** Same shape src/lib/ads.ts accepts: https, plain host and path, key last (or before invoke.js). */
+const SAFE_SRC =
+  /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[a-z0-9._-]+)*\/([a-z0-9]{16,64})(?:\/invoke\.js)?$/i;
 
 export interface SlotData {
   kind: string;
@@ -42,12 +44,15 @@ export interface SlotData {
 
 /** The document an ad iframe renders: Adsterra's own snippet, nothing else. */
 export function buildAdDocument(slot: SlotData): string {
-  if (!SAFE_SRC.test(slot.src) || !/^[a-z0-9]{16,64}$/i.test(slot.key)) return '';
+  // The key must be the one in the URL: the snippet uses it twice (script
+  // path and container id / atOptions) and they have to agree.
+  const match = slot.src.match(SAFE_SRC);
+  if (!match || match[1] !== slot.key) return '';
   const head =
     '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:#fff}</style></head><body>';
   const tail = '</body></html>';
   if (slot.kind === 'native') {
-    return `${head}<script async src="${slot.src}"></script><div id="container-${slot.key}"></div>${tail}`;
+    return `${head}<script async fetchpriority="high" data-cfasync="false" src="${slot.src}"></script><div id="container-${slot.key}"></div>${tail}`;
   }
   const options = JSON.stringify({
     key: slot.key,
@@ -56,7 +61,7 @@ export function buildAdDocument(slot: SlotData): string {
     width: Number(slot.width) || 0,
     params: {},
   });
-  return `${head}<script>atOptions = ${options};</script><script src="${slot.src}"></script>${tail}`;
+  return `${head}<script>atOptions = ${options};</script><script data-cfasync="false" src="${slot.src}"></script>${tail}`;
 }
 
 interface LoaderWindow {

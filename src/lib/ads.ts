@@ -26,9 +26,6 @@ export const AD_PROVIDERS: readonly AdProvider[] = ['none', 'adsterra', 'adsense
 export const MAX_AD_UNITS_PER_PAGE = 3;
 export const MIN_AD_PAGE_WORDS = 300;
 
-/** Host Adsterra's banner snippet loads invoke.js from when only a key is given. */
-export const ADSTERRA_DEFAULT_BANNER_HOST = 'www.highperformanceformat.com';
-
 export const ADSTERRA_ENV: Record<AdsterraFormat, string> = {
   native: 'PUBLIC_ADSTERRA_NATIVE',
   '300x250': 'PUBLIC_ADSTERRA_300x250',
@@ -49,7 +46,7 @@ export interface AdsterraUnit {
   format: AdsterraFormat;
   kind: 'banner' | 'native';
   key: string;
-  /** Absolute https URL of the unit's invoke.js. */
+  /** Absolute https URL of the unit's script, exactly as the dashboard snippet gives it. */
   src: string;
   /** Fixed size for banners; undefined for native (height comes from nativeHeight). */
   width?: number;
@@ -76,18 +73,25 @@ type Env = Record<string, unknown>;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-const KEY_RE = /^[a-z0-9]{16,64}$/i;
-const INVOKE_URL_RE =
-  /^(?:https?:)?\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/([a-z0-9]{16,64})\/invoke\.js$/i;
+/**
+ * `//host/<path…>/<key>` — the `src` of the script tag in the dashboard
+ * snippet. Host and path are whatever Adsterra hands out (they differ per
+ * account and change over time), so nothing about them is assumed; the key
+ * is the last path segment. Older snippets end in `/<key>/invoke.js`; there
+ * the key is the segment before the file name.
+ */
+const SCRIPT_URL_RE =
+  /^(?:https?:)?\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)((?:\/[a-z0-9._-]+)*)\/([a-z0-9]{16,64})(\/invoke\.js)?$/i;
 
 /**
- * Parse one PUBLIC_ADSTERRA_* value. Accepted:
- *   - the bare key from the dashboard snippet (banners only — the banner
- *     host is the same for every account);
- *   - the snippet's script URL, `//host/<key>/invoke.js` (required for
- *     Native Banner, whose host is specific to the account).
- * Anything else returns null: values end up inside generated markup, so
- * nothing is accepted that is not a plain key or a plain invoke.js URL.
+ * Parse one PUBLIC_ADSTERRA_* value: the WHOLE script URL from the unit's
+ * snippet. The ad host is read from that URL — the template knows no
+ * Adsterra host of its own — and the key from its last path segment.
+ *
+ * Anything else returns null with a warning. A bare key is not enough (there
+ * is no host to load it from), and since the value ends up inside generated
+ * markup, nothing is accepted that is not a plain script URL (no query, no
+ * fragment, no credentials, no port).
  */
 export function parseAdsterraValue(
   raw: unknown,
@@ -98,33 +102,16 @@ export function parseAdsterraValue(
   const kind = format === 'native' ? 'native' : 'banner';
   const size = format === 'native' ? {} : BANNER_SIZES[format];
 
-  const url = value.match(INVOKE_URL_RE);
-  if (url) {
-    const [, host, key] = url;
+  const url = value.match(SCRIPT_URL_RE);
+  if (!url) {
     return {
-      unit: { format, kind, key, src: `https://${host.toLowerCase()}/${key}/invoke.js`, ...size },
+      unit: null,
+      warning: `${ADSTERRA_ENV[format]} must be the whole script URL from the Adsterra snippet (the src of its <script> tag, e.g. https://<host>/<path>/<key>). Slot not rendered.`,
     };
   }
-  if (KEY_RE.test(value)) {
-    if (format === 'native') {
-      return {
-        unit: null,
-        warning: `${ADSTERRA_ENV.native} needs the script URL from the Adsterra snippet (//…/<key>/invoke.js): the Native Banner host differs per account, so a bare key cannot be loaded. Slot not rendered.`,
-      };
-    }
-    return {
-      unit: {
-        format,
-        kind,
-        key: value,
-        src: `https://${ADSTERRA_DEFAULT_BANNER_HOST}/${value}/invoke.js`,
-        ...size,
-      },
-    };
-  }
+  const [, host, path, key, file = ''] = url;
   return {
-    unit: null,
-    warning: `${ADSTERRA_ENV[format]} is not an Adsterra key or invoke.js URL. Slot not rendered.`,
+    unit: { format, kind, key, src: `https://${host.toLowerCase()}${path}/${key}${file}`, ...size },
   };
 }
 

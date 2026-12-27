@@ -39,17 +39,19 @@ import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 
 const ROOT = process.cwd();
 const KEY = '0123456789abcdef0123456789abcdef';
-const NATIVE_HOST = 'pl00000000.adsterra-native.invalid';
-const BANNER_HOST = 'www.highperformanceformat.com';
+// Dummy script URLs in the shape of real dashboard snippets: a host that
+// resolves nowhere, a path prefix, the key last. The check knows the ad
+// hosts ONLY from these URLs — the same way the template does.
+const ADSTERRA_KEYS = {
+  PUBLIC_ADSTERRA_NATIVE: `https://ads-native.invalid/21/${KEY}`,
+  PUBLIC_ADSTERRA_300x250: `https://ads-banner.invalid/22/${KEY}`,
+  PUBLIC_ADSTERRA_728x90: `https://ads-banner.invalid/22/${KEY}`,
+  PUBLIC_ADSTERRA_320x50: `https://ads-banner.invalid/22/${KEY}`,
+};
+const AD_HOSTS = new Set(Object.values(ADSTERRA_KEYS).map((u) => new URL(u).hostname));
 /** Outside hosts the demo content itself uses (YouTube thumbnails of the Video component). */
 const CONTENT_HOSTS = new Set(['i.ytimg.com']);
 
-const ADSTERRA_KEYS = {
-  PUBLIC_ADSTERRA_NATIVE: `//${NATIVE_HOST}/${KEY}/invoke.js`,
-  PUBLIC_ADSTERRA_300x250: KEY,
-  PUBLIC_ADSTERRA_728x90: KEY,
-  PUBLIC_ADSTERRA_320x50: KEY,
-};
 const ADSENSE_KEYS = {
   PUBLIC_ADSENSE_CLIENT: 'ca-pub-0000000000000000',
   PUBLIC_ADSENSE_SLOT_STICKY: '1111111111',
@@ -102,8 +104,20 @@ function walk(dir: string, ext: RegExp, acc: string[] = []): string[] {
 const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
 const rel = (dir: string, file: string) => path.relative(dir, file).replace(/\\/g, '/');
 
-const ADSTERRA_TRACE =
-  /adsterra|highperformanceformat|invoke\.js|aw-ad\b|data-aw-|aw-ads-on|aw-sticky-on|aw-ad-anchor|atOptions/i;
+const ADSTERRA_TRACE = new RegExp(
+  [
+    'adsterra',
+    KEY,
+    ...[...AD_HOSTS].map((h) => h.replace(/\./g, '\\.')),
+    'aw-ad\\b',
+    'data-aw-',
+    'aw-ads-on',
+    'aw-sticky-on',
+    'aw-ad-anchor',
+    'atOptions',
+  ].join('|'),
+  'i',
+);
 const ADSENSE_TRACE = /adsbygoogle|googlesyndication/i;
 const SLOT_RE = /data-aw-ad="([a-z-]+)"/g;
 const LEGAL = ['about', 'privacy-policy', 'terms-of-service', 'copyright', 'contact'];
@@ -177,6 +191,13 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
       /\.aw-ad-native\{height:var\(--aw-ad-h\)\}/.test(article),
     'adsterra: every slot reserves its size in the HTML',
     boxes.join(' | '),
+  );
+  const srcs = [...article.matchAll(/data-src="([^"]*)"/g)].map((m) => m[1]).sort();
+  check(
+    srcs.join() === Object.values(ADSTERRA_KEYS).sort().join() &&
+      (article.match(new RegExp(`data-key="${KEY}"`, 'g')) ?? []).length === 4,
+    'adsterra: each slot carries its script URL unchanged, key taken from the last path segment',
+    srcs.join(' '),
   );
   const labels = (article.match(/>Advertisement<\/span>/g) ?? []).length;
   check(labels === 4, 'adsterra: every slot carries the "Advertisement" label', String(labels));
@@ -433,7 +454,6 @@ async function browserChecks(chrome: string) {
   const ARTICLE = `${origin}/bosses/emberfang`;
   const DESKTOP = { width: 1280, height: 900 };
   const PHONE = { width: 390, height: 844 };
-  const adHosts = new Set([BANNER_HOST, NATIVE_HOST]);
 
   try {
     console.log('\n▶ browser: first visit, no choice made (desktop)');
@@ -506,8 +526,10 @@ async function browserChecks(chrome: string) {
         snap.sizes.join(' '),
       );
       check(
-        s.external.length > 0 && s.external.every((h) => adHosts.has(h)),
-        'accepted: outside requests go only to the configured ad hosts',
+        s.external.length > 0 &&
+          [...AD_HOSTS].every((h) => s.external.includes(h)) &&
+          s.external.every((h) => AD_HOSTS.has(h)),
+        'accepted: outside requests go to the hosts in the configured script URLs, and nowhere else',
         [...new Set(s.external)].join(', '),
       );
       check(

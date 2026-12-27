@@ -147,13 +147,13 @@ How to use the feature: `docs/ads.md`.
 
 ## Keys
 
-**28. A key value may be the bare key or the snippet's script URL; the Native Banner requires the script URL.**
+**28. Every key value is the whole script URL from the unit's snippet. The key is its last path segment and the ad host is whatever the URL says; the template contains no Adsterra host.**
 
-- Other options: a second env value for the host; bare keys only, as the brief's key names suggest.
-- Why: the Native Banner script is served from a host that differs per account, so its key alone cannot be loaded. A bare native key renders nothing and prints a warning in the build. **`coordinator/secrets/adsterra.env.example` says "paste only the key": for the NATIVE lines that needs to change to the script URL.**
-- The banner host used for a bare key is `www.highperformanceformat.com`. **Not verified** against a live dashboard snippet; if the snippet shows another host, paste the script URL instead.
+- Other options: bare keys plus a built-in host (the first version of this PR, which assumed `www.highperformanceformat.com/<key>/invoke.js`); a separate env value for the host.
+- Why: the pilot showed the real snippets use a different host and path (no `invoke.js`), and the host can change. One value per unit, copied whole, cannot get out of step. A bare key renders nothing and prints a build warning. The older `…/<key>/invoke.js` shape is still accepted, in case another account or site is served that way.
+- Verified against the pilot's real values: all 12 parse. **Still not verified:** that a real unit fills (no real ad has been loaded yet).
 
-**29. Values are checked strictly (letters and digits for a key, a plain `//host/key/invoke.js` URL) and anything else is ignored with a warning.**
+**29. Values are checked strictly: https, a plain host and path, key last, no query, fragment, port or credentials. Anything else is ignored with a warning. The loader checks the same shape again and that the key matches the URL.**
 
 - Why: the values end up inside generated markup, so nothing free-form is allowed through.
 

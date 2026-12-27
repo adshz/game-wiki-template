@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  ADSTERRA_DEFAULT_BANNER_HOST,
   MAX_AD_UNITS_PER_PAGE,
   MIN_AD_PAGE_WORDS,
   adsEnabled,
@@ -22,12 +21,14 @@ import { AD_SANDBOX, buildAdDocument } from '~/lib/ad-loader';
 import { rehypeAdAnchor, AD_ANCHOR_TAG } from '~/lib/rehype-ad-anchor';
 
 const KEY = '0123456789abcdef0123456789abcdef';
-const NATIVE_URL = `//pl12345678.example-host.com/${KEY}/invoke.js`;
+// Shaped like real dashboard snippets: host, a path prefix, key last. Hosts are made up.
+const NATIVE_URL = `https://ads-one.example/21/${KEY}`;
+const BANNER_URL = `https://ads-one.example/22/${KEY}`;
 const ADSTERRA_KEYS = {
   PUBLIC_ADSTERRA_NATIVE: NATIVE_URL,
-  PUBLIC_ADSTERRA_300x250: KEY,
-  PUBLIC_ADSTERRA_728x90: KEY,
-  PUBLIC_ADSTERRA_320x50: KEY,
+  PUBLIC_ADSTERRA_300x250: BANNER_URL,
+  PUBLIC_ADSTERRA_728x90: BANNER_URL,
+  PUBLIC_ADSTERRA_320x50: BANNER_URL,
 };
 const ADSENSE_KEYS = {
   PUBLIC_ADSENSE_CLIENT: 'ca-pub-0000000000000000',
@@ -89,42 +90,66 @@ describe('Adsterra keys', () => {
   it('empty key → no unit', () => {
     expect(parseAdsterraValue('', '300x250').unit).toBeNull();
     expect(parseAdsterraValue(undefined, 'native').unit).toBeNull();
-    const c = resolveAdConfig({ PUBLIC_AD_PROVIDER: 'adsterra', PUBLIC_ADSTERRA_300x250: KEY });
+    const c = resolveAdConfig({
+      PUBLIC_AD_PROVIDER: 'adsterra',
+      PUBLIC_ADSTERRA_300x250: BANNER_URL,
+    });
     expect(Object.keys(c.adsterra.units)).toEqual(['300x250']);
   });
 
-  it('bare banner key uses the default banner host and the format size', () => {
-    const { unit } = parseAdsterraValue(KEY, '728x90');
-    expect(unit).toMatchObject({
+  it('takes the script URL whole: key = last path segment, host = whatever the URL says', () => {
+    const { unit } = parseAdsterraValue(BANNER_URL, '728x90');
+    expect(unit).toEqual({
+      format: '728x90',
       kind: 'banner',
+      key: KEY,
+      src: BANNER_URL,
       width: 728,
       height: 90,
-      src: `https://${ADSTERRA_DEFAULT_BANNER_HOST}/${KEY}/invoke.js`,
+    });
+    expect(parseAdsterraValue(NATIVE_URL, 'native').unit).toEqual({
+      format: 'native',
+      kind: 'native',
+      key: KEY,
+      src: NATIVE_URL,
     });
   });
 
-  it('accepts the snippet script URL (any scheme form) and forces https', () => {
-    for (const v of [NATIVE_URL, `https:${NATIVE_URL}`, `http:${NATIVE_URL}`]) {
-      expect(parseAdsterraValue(v, 'native').unit?.src).toBe(
-        `https://pl12345678.example-host.com/${KEY}/invoke.js`,
-      );
+  it('assumes nothing about host or path', () => {
+    for (const [value, src] of [
+      [`https://other-host.example/${KEY}`, `https://other-host.example/${KEY}`],
+      [`//cdn.ads.other.example/a/b/c/${KEY}`, `https://cdn.ads.other.example/a/b/c/${KEY}`],
+      [`http://ADS.Example/22/${KEY}`, `https://ads.example/22/${KEY}`],
+      // older snippet shape: key before the file name
+      [`//pl1.old.example/${KEY}/invoke.js`, `https://pl1.old.example/${KEY}/invoke.js`],
+    ]) {
+      const { unit } = parseAdsterraValue(value, '300x250');
+      expect(unit?.src, value).toBe(src);
+      expect(unit?.key, value).toBe(KEY);
     }
   });
 
-  it('native needs the script URL: a bare key renders nothing and warns', () => {
-    const r = parseAdsterraValue(KEY, 'native');
-    expect(r.unit).toBeNull();
-    expect(r.warning).toContain('PUBLIC_ADSTERRA_NATIVE');
+  it('a bare key is not enough: nothing rendered, with a warning', () => {
+    for (const format of ['native', '300x250'] as const) {
+      const r = parseAdsterraValue(KEY, format);
+      expect(r.unit).toBeNull();
+      expect(r.warning).toContain('whole script URL');
+    }
   });
 
-  it('rejects anything that is not a key or an invoke.js URL', () => {
+  it('rejects anything that is not a plain script URL', () => {
     for (const bad of [
       '<script>alert(1)</script>',
-      `${KEY}"><script>`,
-      `//evil.example/${KEY}/other.js`,
-      `//host.example/${KEY}/invoke.js?x=1`,
+      `${BANNER_URL}"><script>`,
+      `${BANNER_URL}?x=1`,
+      `${BANNER_URL}#x`,
+      `${BANNER_URL}/`,
+      `https://user:pw@ads.example/22/${KEY}`,
+      `https://ads.example:8443/22/${KEY}`,
+      `https://ads.example/22/${KEY}/other.js`,
+      'https://ads.example/22/short',
+      `https://localhost/22/${KEY}`,
       'javascript:alert(1)',
-      'short',
     ]) {
       const r = parseAdsterraValue(bad, '300x250');
       expect(r.unit, bad).toBeNull();
@@ -161,7 +186,7 @@ describe('page policy', () => {
   it('a missing key drops only its own unit', () => {
     const c = resolveAdConfig({
       PUBLIC_AD_PROVIDER: 'adsterra',
-      PUBLIC_ADSTERRA_300x250: KEY,
+      PUBLIC_ADSTERRA_300x250: BANNER_URL,
     });
     const plan = planArticleAds(c, LONG);
     expect(plan).toMatchObject({
@@ -183,39 +208,32 @@ describe('page policy', () => {
 });
 
 describe('ad iframe document', () => {
-  it('banner: Adsterra snippet with the reserved size', () => {
+  it('banner: the dashboard snippet — atOptions, then the script URL as given', () => {
     const html = buildAdDocument({
       kind: 'banner',
       key: KEY,
-      src: `https://${ADSTERRA_DEFAULT_BANNER_HOST}/${KEY}/invoke.js`,
+      src: BANNER_URL,
       width: 300,
       height: 250,
     });
-    expect(html).toContain(`"key":"${KEY}"`);
-    expect(html).toContain('"height":250');
-    expect(html).toContain('"width":300');
-    expect(html).toContain(`src="https://${ADSTERRA_DEFAULT_BANNER_HOST}/${KEY}/invoke.js"`);
-  });
-
-  it('native: script + container div', () => {
-    const html = buildAdDocument({
-      kind: 'native',
-      key: KEY,
-      src: `https://pl1.example-host.com/${KEY}/invoke.js`,
-    });
-    expect(html).toContain(`<div id="container-${KEY}"></div>`);
-  });
-
-  it('refuses a src or key that could break out of the markup', () => {
-    expect(buildAdDocument({ kind: 'banner', key: KEY, src: 'https://x.example/"><script>' })).toBe(
-      '',
+    expect(html).toContain(
+      `<script>atOptions = {"key":"${KEY}","format":"iframe","height":250,"width":300,"params":{}};</script>`,
     );
-    expect(
-      buildAdDocument({ kind: 'banner', key: 'a"b', src: `https://x.example/${KEY}/invoke.js` }),
-    ).toBe('');
-    expect(
-      buildAdDocument({ kind: 'banner', key: KEY, src: `http://x.example/${KEY}/invoke.js` }),
-    ).toBe('');
+    expect(html).toContain(`<script data-cfasync="false" src="${BANNER_URL}"></script>`);
+  });
+
+  it('native: the script URL as given + container div named after the key', () => {
+    const html = buildAdDocument({ kind: 'native', key: KEY, src: NATIVE_URL });
+    expect(html).toContain(`src="${NATIVE_URL}"></script><div id="container-${KEY}"></div>`);
+  });
+
+  it('refuses a src or key that could break out of the markup, or that disagree', () => {
+    const doc = (src: string, key = KEY) => buildAdDocument({ kind: 'banner', key, src });
+    expect(doc('https://x.example/22/"><script>')).toBe('');
+    expect(doc(BANNER_URL, 'a"b')).toBe('');
+    expect(doc(BANNER_URL.replace('https:', 'http:'))).toBe('');
+    expect(doc(`${BANNER_URL}?a=1`)).toBe('');
+    expect(doc(BANNER_URL, 'f'.repeat(32))).toBe('');
   });
 
   it('sandbox lets clicks through but not self-started top navigation', () => {

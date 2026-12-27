@@ -22,16 +22,30 @@ Env values are read at build time: set them in `.env` for a local build or as Gi
 ## Adsterra
 
 1. In the Adsterra dashboard add the site, then create the units you want: **Native Banner** and **Banner** in 300x250, 728x90, 320x50. Do not create Popunder, Smartlink / Direct Link, Interstitial or Social Bar units for a site on this template: there is no slot for them, and pop-under code on a site rules it out of AdSense.
-2. Open "Get code" for each unit and copy one value:
+2. Open "Get code" for each unit and copy **the whole script URL**: the `src="…"` of the `<script>` tag in the snippet.
 
-   | Env value                 | Paste                                               | Shows as                                                                                                                              |
-   | ------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-   | `PUBLIC_ADSTERRA_300x250` | the key (long value in `atOptions = {'key': '…'}`)  | mid-article, before a middle heading                                                                                                  |
-   | `PUBLIC_ADSTERRA_NATIVE`  | the **script URL** (`//pl….<host>/<key>/invoke.js`) | end of the article, before related articles                                                                                           |
-   | `PUBLIC_ADSTERRA_728x90`  | the key                                             | bar fixed to the bottom of the window, desktop only, appears after the reader scrolls past the first-screen cards, has a close button |
-   | `PUBLIC_ADSTERRA_320x50`  | the key                                             | near the end of the page, mobile only, not sticky                                                                                     |
+   | Env value                 | Shows as                                                                                                                              |
+   | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+   | `PUBLIC_ADSTERRA_300x250` | mid-article, before a middle heading                                                                                                  |
+   | `PUBLIC_ADSTERRA_NATIVE`  | end of the article, before related articles                                                                                           |
+   | `PUBLIC_ADSTERRA_728x90`  | bar fixed to the bottom of the window, desktop only, appears after the reader scrolls past the first-screen cards, has a close button |
+   | `PUBLIC_ADSTERRA_320x50`  | near the end of the page, mobile only, not sticky                                                                                     |
 
-   The Native Banner needs the whole script URL because its host is different for each account. For banners the key is enough; the script URL works too (use it if Adsterra ever changes the banner host from `www.highperformanceformat.com`).
+   The snippets look like this (host and path are examples; yours will differ and may change over time):
+
+   ```html
+   <!-- Native Banner -->
+   <script async data-cfasync="false" src="https://<host>/<path>/<key>"></script>
+   <div id="container-<key>"></div>
+
+   <!-- Banner -->
+   <script>
+     atOptions = { key: '<key>', format: 'iframe', height: 250, width: 300, params: {} };
+   </script>
+   <script data-cfasync="false" src="https://<host>/<path>/<key>"></script>
+   ```
+
+   So a value looks like `PUBLIC_ADSTERRA_300x250=https://<host>/<path>/<key>`. The template reads the ad host from that URL and the key from its last part, and rebuilds the snippet from the two. It contains no Adsterra host of its own, so when Adsterra moves to another host you only paste the new URL. A key on its own is not accepted: the slot is not rendered and the build prints a warning.
 
 3. Set `PUBLIC_AD_PROVIDER=adsterra`, build, deploy.
 4. Look at a few articles on a phone and a desktop after accepting the cookie banner. If the Native Banner is cut off or leaves a gap, set `PUBLIC_ADSTERRA_NATIVE_HEIGHT` to its real height in px as `mobile,desktop` (default `420,260`).
