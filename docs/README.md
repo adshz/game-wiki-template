@@ -11,6 +11,7 @@
 | [apply-template.md](apply-template.md) | 把 demo 站换成你的游戏(配置层手册) | fork 用户 |
 | [deployment.md](deployment.md) | 部署到 Cloudflare Pages(含 wrangler.toml 大坑) | fork 用户 |
 | [content-format.md](content-format.md) | 怎么写文章(frontmatter 字段表 + 组件用法) | 内容作者 |
+| [fonts.md](fonts.md) | 自定义字体:只用自己的 woff2、一律 font-display: optional、最多预加载 2 个(防布局偏移 CLS) | fork 用户 / 移植站点的人 |
 | [seo.md](seo.md) | SEO 工程化:为什么每个页面长这样 | 内容作者 / 好奇的人 |
 | [comments.md](comments.md) | 接入 Giscus 评论 | 需要评论的站长 |
 | [staying-up-to-date.md](staying-up-to-date.md) | fork 之后怎么同步上游更新 | fork 用户(长期) |
