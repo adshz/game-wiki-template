@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WebFont } from '../src/config/fonts';
 import { fonts as configured } from '../src/config/fonts';
 import {
+  fallbackFaceCss,
+  fallbackFamily,
   findStrayFontCode,
   fontFaceCss,
   MAX_PRELOADS,
@@ -79,6 +81,66 @@ describe('fontFaceCss', () => {
   });
   it('is empty with no fonts (system stack)', () => {
     expect(fontFaceCss([])).toBe('');
+  });
+});
+
+describe('fallback (metric-matched local font)', () => {
+  // Eldforge's measured numbers for Atkinson Hyperlegible on Arial.
+  const withFb: WebFont = {
+    ...body,
+    family: 'Atkinson Hyperlegible',
+    fallback: {
+      local: ['Arial', 'ArialMT'],
+      sizeAdjust: 98.2,
+      ascentOverride: 96.7,
+      descentOverride: 29.5,
+    },
+  };
+  it('is optional: no fallback face without it', () => {
+    expect(fallbackFaceCss(body)).toBe('');
+    expect(fontFaceCss([body]).match(/@font-face/g)).toHaveLength(1);
+  });
+  it('emits a "<family> Fallback" face on local fonts with the overrides', () => {
+    const css = fallbackFaceCss(withFb);
+    expect(css).toContain("font-family:'Atkinson Hyperlegible Fallback';");
+    expect(css).toContain("src:local('Arial'),local('ArialMT');");
+    expect(css).toContain('size-adjust:98.2%;');
+    expect(css).toContain('ascent-override:96.7%;');
+    expect(css).toContain('descent-override:29.5%;');
+    expect(css).toContain('line-gap-override:0%;');
+    expect(css).not.toMatch(/url\(|font-display/);
+  });
+  it('keeps the face weight and style, and omits overrides not given', () => {
+    const css = fallbackFaceCss({
+      ...bold,
+      style: 'italic',
+      fallback: { local: ['Arial Bold'], sizeAdjust: 99.7 },
+    });
+    expect(css).toContain('font-weight:700;');
+    expect(css).toContain('font-style:italic;');
+    expect(css).not.toMatch(/ascent-override|descent-override|line-gap-override/);
+  });
+  it('is added after the web font faces in fontFaceCss', () => {
+    const css = fontFaceCss([withFb, bold]);
+    expect(css.match(/@font-face/g)).toHaveLength(3);
+    expect(css.indexOf('Fallback')).toBeGreaterThan(css.lastIndexOf("url('/fonts/"));
+  });
+  it('names the fallback family for CSS stacks', () => {
+    expect(fallbackFamily('Lilita One')).toBe('Lilita One Fallback');
+  });
+  it('validates: accepts sane numbers', () => {
+    expect(validateFonts([withFb], pub)).toEqual([]);
+  });
+  it('validates: rejects no local fonts, unsafe names and out-of-range percentages', () => {
+    const bad = (fallback: WebFont['fallback']) =>
+      validateFonts([{ ...body, fallback }], pub).join(' | ');
+    expect(bad({ local: [], sizeAdjust: 100 })).toMatch(/at least one local font/);
+    expect(bad({ local: ["Arial'); x"], sizeAdjust: 100 })).toMatch(/local font name/);
+    expect(bad({ local: ['Arial'], sizeAdjust: 0 })).toMatch(/sizeAdjust 0/);
+    expect(bad({ local: ['Arial'], sizeAdjust: 100, ascentOverride: 250 })).toMatch(
+      /ascentOverride 250/,
+    );
+    expect(bad({ local: ['Arial'], sizeAdjust: Number.NaN })).toMatch(/sizeAdjust NaN/);
   });
 });
 

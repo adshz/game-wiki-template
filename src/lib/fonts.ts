@@ -9,6 +9,34 @@ import type { WebFont } from '~/config/fonts';
 export const MAX_PRELOADS = 2;
 const FILE_PATTERN = /^\/fonts\/[A-Za-z0-9._-]+\.woff2$/;
 const FAMILY_PATTERN = /^[A-Za-z0-9 _-]+$/;
+const LOCAL_PATTERN = /^[A-Za-z0-9 _-]+$/;
+
+/** Name of the metric-matched fallback face for a family. */
+export const fallbackFamily = (family: string): string => `${family} Fallback`;
+
+function fallbackProblems(f: WebFont): string[] {
+  const fb = f.fallback;
+  if (!fb) return [];
+  const out: string[] = [];
+  const name = `font "${f.family}" fallback`;
+  if (!fb.local.length) out.push(`${name}: list at least one local font name`);
+  for (const l of fb.local)
+    if (!LOCAL_PATTERN.test(l))
+      out.push(
+        `${name}: local font name "${l}" has characters other than letters, digits, spaces, _ or -`,
+      );
+  const pct = (v: number | undefined, label: string, min: number, max: number) => {
+    if (v === undefined) return;
+    if (!Number.isFinite(v) || v < min || v > max)
+      out.push(`${name}: ${label} ${v} must be a percentage from ${min} to ${max}`);
+  };
+  pct(fb.sizeAdjust, 'sizeAdjust', 1, 300);
+  if (fb.sizeAdjust === undefined) out.push(`${name}: sizeAdjust is required`);
+  pct(fb.ascentOverride, 'ascentOverride', 0, 200);
+  pct(fb.descentOverride, 'descentOverride', 0, 200);
+  pct(fb.lineGapOverride, 'lineGapOverride', 0, 200);
+  return out;
+}
 
 /** Problems with the font list; empty when it is valid. `publicDir` is the site's public/ folder. */
 export function validateFonts(fonts: WebFont[], publicDir: string): string[] {
@@ -17,6 +45,7 @@ export function validateFonts(fonts: WebFont[], publicDir: string): string[] {
   for (const f of fonts) {
     if (!FAMILY_PATTERN.test(f.family))
       problems.push(`font family "${f.family}": use letters, digits, spaces, _ or - only`);
+    problems.push(...fallbackProblems(f));
     if (!FILE_PATTERN.test(f.file)) {
       problems.push(
         `font file "${f.file}": must be our own .woff2 under /fonts/ (no other hosts, no other folders)`,
@@ -40,9 +69,34 @@ export function validateFonts(fonts: WebFont[], publicDir: string): string[] {
   return problems;
 }
 
-/** @font-face rules, every one with font-display: optional. */
+const pctValue = (v: number) => `${Number(v.toFixed(2))}%`;
+
+/** The metric-matched fallback face for one web font, or '' if it has none. */
+export function fallbackFaceCss(f: WebFont): string {
+  const fb = f.fallback;
+  if (!fb) return '';
+  const hasMetrics = fb.ascentOverride !== undefined || fb.descentOverride !== undefined;
+  return [
+    '@font-face{',
+    `font-family:'${fallbackFamily(f.family)}';`,
+    `src:${fb.local.map((l) => `local('${l}')`).join(',')};`,
+    `font-weight:${f.weight ?? 400};`,
+    `font-style:${f.style ?? 'normal'};`,
+    `size-adjust:${pctValue(fb.sizeAdjust)};`,
+    fb.ascentOverride !== undefined ? `ascent-override:${pctValue(fb.ascentOverride)};` : '',
+    fb.descentOverride !== undefined ? `descent-override:${pctValue(fb.descentOverride)};` : '',
+    fb.lineGapOverride !== undefined
+      ? `line-gap-override:${pctValue(fb.lineGapOverride)};`
+      : hasMetrics
+        ? 'line-gap-override:0%;'
+        : '',
+    '}',
+  ].join('');
+}
+
+/** @font-face rules, every web font with font-display: optional, plus any metric-matched fallbacks. */
 export function fontFaceCss(fonts: WebFont[]): string {
-  return fonts
+  const faces = fonts
     .map((f) =>
       [
         '@font-face{',
@@ -56,6 +110,7 @@ export function fontFaceCss(fonts: WebFont[]): string {
       ].join(''),
     )
     .join('');
+  return faces + fonts.map(fallbackFaceCss).join('');
 }
 
 /** Files to preload, in list order. */
