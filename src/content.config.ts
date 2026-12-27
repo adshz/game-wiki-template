@@ -31,6 +31,15 @@ const wiki = defineCollection({
       tags: z.array(z.string()).default([]),
       noindex: z.boolean().default(false),
       /**
+       * Optional URL that replaces /<category>/<slug>, e.g. '/codes' or
+       * '/fruits/dragon'. For ported sites that must keep live URLs. Lowercase,
+       * hyphens, no trailing slash. See src/lib/permalinks.ts.
+       */
+      permalink: z
+        .string()
+        .regex(/^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*)(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/, 'permalink: lowercase path like /codes')
+        .optional(),
+      /**
        * Draft articles: visible in `pnpm dev`, excluded from the production
        * build (pages, lists, recent, related, hreflang, sitemap).
        */

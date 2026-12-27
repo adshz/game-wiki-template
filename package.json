@@ -50,7 +50,9 @@
     "check-i18n": "tsx scripts/check-i18n.ts",
     "check-links": "tsx scripts/check-links.ts",
     "check-content": "tsx scripts/check-content.ts",
-    "refresh-audit": "tsx scripts/refresh-audit.ts"
+    "refresh-audit": "tsx scripts/refresh-audit.ts",
+    "check-permalinks": "tsx scripts/check-permalinks.ts",
+    "check-url-parity": "tsx scripts/check-url-parity.ts"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",

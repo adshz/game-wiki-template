@@ -8,6 +8,7 @@
  * Sections (top to bottom):
  *   1. Hero          — title, description, CTAs (strong visual anchor)
  *   2. QuickStart    — 4 large icon cards (Codes / Bosses / Guides / Tier)
+ *   2b. CodesCard    — optional: newest active codes + link to the codes page
  *   3. Recent Updates + Trending links (two columns)
  *   4. Explore       — 4 content modules with displayTypes
  *   5. ClosingCta      — bottom call-to-action
@@ -22,6 +23,7 @@ import LocaleLayout from '~/components/layout/LocaleLayout.astro';
 import VideoSection from '~/components/home/VideoSection.astro';
 import QuickStart from '~/components/home/QuickStart.astro';
 import ExploreModules from '~/components/home/ExploreModules.astro';
+import CodesCard from '~/components/home/CodesCard.astro';
 import { site } from '~/config/site';
 import { NAVIGATION_CONFIG } from '~/config/navigation';
 import { type Locale } from '~/i18n/routing';
@@ -49,6 +51,7 @@ const start = home.start ?? { cards: [] };
 const popular = home.popular ?? { title: 'Trending Now', quickLinks: [] };
 const explore = home.explore ?? { modules: [] };
 const closingCta = home.closingCta ?? {};
+const codesCard = home.codesCard ?? null;
 
 // QuickLink may be a string or { label, href } — normalize for the sidebar list.
 type QuickLink = string | { label: string; href: string };
@@ -127,6 +130,9 @@ function trendingLabel(link: QuickLink): string {
     title={start.title}
     cards={start.cards}
   />
+
+  {/* ─────────────── Latest codes (optional: home.codesCard) ─────────────── */}
+  {codesCard && <CodesCard locale={locale} config={codesCard} copiedText={shared.copied} />}
 
   {/* ───────────────────── Recent Updates + Trending ───────────────────── */}
   <section class="section border-t border-border">

@@ -14,6 +14,7 @@ import { CONTENT_TYPES } from '~/config/navigation';
 import { defaultLocale, locales, type Locale } from '~/i18n/routing';
 import { getEntryWithFallback, localesForEntry, parseEntryId, type ResolvedEntry } from '~/lib/content';
 import { detailPath, languageAlternates, listPath } from '~/lib/url';
+import { entryForPermalink, listPathTaken, permalinkFor } from '~/lib/permalinks';
 
 export async function getStaticPaths() {
   const { getCollection } = await import('astro:content');
@@ -23,8 +24,9 @@ export async function getStaticPaths() {
   const paths: Array<{ params: { slug: string } }> = [];
 
   // List page paths: one per category (English default locale).
+  // A category's list page is skipped when an article's permalink takes /<category>.
   for (const ct of CONTENT_TYPES) {
-    paths.push({ params: { slug: ct } });
+    if (!listPathTaken(ct, defaultLocale)) paths.push({ params: { slug: ct } });
   }
 
   // Article paths: one per English MDX. Drafts are dev-only (never built).
@@ -32,7 +34,9 @@ export async function getStaticPaths() {
     if (entry.data.draft && !isDev) continue;
     const parsed = parseEntryId(entry.id);
     if (!parsed || parsed.locale !== defaultLocale) continue;
-    paths.push({ params: { slug: `${parsed.category}/${parsed.slug}` } });
+    // Built only at its permalink when it has one (never also at /<category>/<slug>).
+    const link = permalinkFor(parsed.category, parsed.slug, defaultLocale);
+    paths.push({ params: { slug: link ? link.slice(1) : `${parsed.category}/${parsed.slug}` } });
   }
 
   return paths;
@@ -52,7 +56,13 @@ let category = '';
 let articleSlug = '';
 let resolved: ResolvedEntry | null = null;
 
-if (parts.length === 1) {
+const owner = entryForPermalink(parts.join('/'), locale);
+if (owner) {
+  category = owner.category;
+  articleSlug = owner.slug;
+  resolved = await getEntryWithFallback(category, articleSlug, locale);
+  view = resolved ? 'article' : 'not-found';
+} else if (parts.length === 1) {
   category = parts[0];
   view = CONTENT_TYPES.includes(category) ? 'list' : 'not-found';
 } else {

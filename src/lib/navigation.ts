@@ -5,6 +5,7 @@
  * if you add an MDX file, it appears in the sidebar automatically.
  */
 
+import { permalinkFor } from '~/lib/permalinks';
 import { NAVIGATION_CONFIG } from '~/config/navigation';
 import { getEntriesByCategory, parseEntryId } from '~/i18n/content';
 import type { Locale } from '~/i18n/routing';
@@ -45,7 +46,7 @@ export async function getDynamicNavigation(
         return {
           title: e.data.title,
           slug,
-          path: `${item.path}/${slug}`,
+          path: permalinkFor(item.key, slug, locale) ?? `${item.path}/${slug}`,
         };
       }),
     });
