@@ -8,6 +8,8 @@
  *   - This component shows a banner when no choice is stored (only rendered
  *     at all when tracking env vars are set — see BaseLayout).
  *   - Accept  → store 'accepted', call __awLoadTrackers(), remove banner.
+ *     __awLoadTrackers also fires the `aw:consent` event that Adsterra slots
+ *     wait for (src/lib/ad-loader.ts) — no ad host is contacted before it.
  *   - Decline → store 'declined', trackers never load (this session & future).
  *   - Returning visitors with a stored choice never see the banner again.
  *

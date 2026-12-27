@@ -52,7 +52,8 @@
     "check-content": "tsx scripts/check-content.ts",
     "refresh-audit": "tsx scripts/refresh-audit.ts",
     "check-permalinks": "tsx scripts/check-permalinks.ts",
-    "check-url-parity": "tsx scripts/check-url-parity.ts"
+    "check-url-parity": "tsx scripts/check-url-parity.ts",
+    "check-ads": "tsx scripts/check-ads.ts"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",
@@ -74,6 +75,7 @@
     "prettier": "^3.4.2",
     "prettier-plugin-astro": "^0.14.1",
     "prettier-plugin-tailwindcss": "^0.6.9",
+    "puppeteer-core": "^26.3.0",
     "sharp": "^0.35.3",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.19.2",

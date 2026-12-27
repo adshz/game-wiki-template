@@ -1,0 +1,91 @@
+---
+/**
+ * AdsterraSlot — one Adsterra unit (Native Banner or standard Banner).
+ *
+ * Renders only when PUBLIC_AD_PROVIDER=adsterra AND the format's key is set:
+ *   - native   → PUBLIC_ADSTERRA_NATIVE   (script URL from the snippet)
+ *   - 300x250  → PUBLIC_ADSTERRA_300x250  (key, or script URL)
+ *   - 728x90   → PUBLIC_ADSTERRA_728x90
+ *   - 320x50   → PUBLIC_ADSTERRA_320x50
+ * Empty or malformed key = nothing rendered (see src/lib/ads.ts).
+ *
+ * What is in the HTML: an "Advertisement" label and an empty box with the
+ * unit's exact size. No ad script, no ad host. The box stays `display:none`
+ * until the visitor accepts the cookie banner (`html.aw-ads-on`), so a
+ * visitor who declines never sees an empty ad box; a returning visitor who
+ * accepted gets the box from first paint (reserved height, CLS 0). The
+ * creative itself is loaded by src/lib/ad-loader.ts — after consent, when
+ * the box is near the viewport, inside a fixed-size iframe.
+ *
+ * Page-level rules (which pages, how many units) live in planArticleAds();
+ * place this component through InContentAd / EndOfArticleAd / StickyBanner
+ * rather than directly.
+ *
+ * Usage:
+ *   <AdsterraSlot format="300x250" position="in-content" />
+ */
+import { resolveAdConfig, type AdsterraFormat } from '~/lib/ads';
+import { getUi } from '~/i18n/ui';
+import { isLocale } from '~/i18n/routing';
+
+interface Props {
+  format: AdsterraFormat;
+  /** Placement name, exposed as data-aw-ad (used by tests and for debugging). */
+  position: string;
+  /** Layout classes for the wrapper (margins, breakpoint visibility). */
+  class?: string;
+}
+const { format, position, class: className = '' } = Astro.props;
+
+const config = resolveAdConfig(import.meta.env);
+const unit = config.provider === 'adsterra' ? config.adsterra.units[format] : undefined;
+
+const current = Astro.currentLocale;
+const shared =
+  current && isLocale(current)
+    ? ((getUi(current).shared ?? {}) as unknown as Record<string, string>)
+    : {};
+const label = shared.adLabel ?? 'Advertisement';
+
+const { mobile, desktop } = config.adsterra.nativeHeight;
+const boxStyle =
+  unit?.kind === 'native'
+    ? `--aw-ad-h:${mobile}px;--aw-ad-h-md:${desktop}px`
+    : `width:${unit?.width}px;height:${unit?.height}px`;
+---
+
+{
+  unit && (
+    <div class:list={['aw-ad not-prose', className]} data-aw-ad={position} data-aw-ad-format={format}>
+      <div class="flex flex-col items-center">
+        <span class="mb-1 block h-4 text-[10px] uppercase leading-4 tracking-wider text-muted-foreground">
+          {label}
+        </span>
+        <div
+          class:list={[
+            'max-w-full overflow-hidden',
+            unit.kind === 'native' && 'aw-ad-native w-full',
+          ]}
+          style={boxStyle}
+          data-aw-ad-box
+          data-kind={unit.kind}
+          data-src={unit.src}
+          data-key={unit.key}
+          data-w={unit.width}
+          data-h={unit.height}
+          data-label={label}
+          data-sandbox={config.adsterra.sandbox ? undefined : 'off'}
+        />
+      </div>
+    </div>
+  )
+}
+
+{
+  unit && (
+    <script>
+      import { initAds } from '~/lib/ad-loader';
+      initAds(window);
+    </script>
+  )
+}

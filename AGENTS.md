@@ -66,9 +66,15 @@ Content layer (src/content, src/locales)                   — fully replace per
 - **列表页**:不回退——该语言没有文章就显示空状态(`shared.noArticles`)。
 - 这个不对称是有意的:列表追求准确(不展示不存在的内容),详情追求可达(直接 URL 永远能打开)。
 
-## Ads: Google AdSense, 3 Positions
+## Ads: one provider switch (AdSense preferred, Adsterra fallback)
 
-广告系统基于 Google AdSense,3 个广告位(Sticky / Sidebar / InContent)各一个 `<AdSenseSlot position="...">` 组件。`AdSenseSlot` 根据 `position` 读对应的 `PUBLIC_ADSENSE_SLOT_*` 环境变量,渲染 `<ins class="adsbygoogle">` 标签。`PUBLIC_ADSENSE_CLIENT` 或对应 slot ID 为空时组件 `return null` 不渲染(保 Lighthouse 4×100 开箱契约)。AdSense loader 由 `BaseLayout.astro` 在 `<head>` 注入,仅当 `PUBLIC_ADSENSE_CLIENT` 有值时加载。详见 PRD §10。
+`PUBLIC_AD_PROVIDER` = `none` | `adsense` | `adsterra` picks ONE network (`src/lib/ads.ts` is the single place that reads ad env vars and holds the placement policy). Unset = `adsense` when `PUBLIC_ADSENSE_CLIENT` is set, else `none`. AdSense has priority: Adsterra is for sites AdSense cannot serve (e.g. `*.workers.dev`), and moving a site to AdSense is one env change — the inactive provider must leave **no** markup, script or Privacy text (`pnpm check-ads` enforces it).
+
+- **AdSense**: `<AdSenseSlot position="...">` reads `PUBLIC_ADSENSE_SLOT_*`; loader injected by `BaseLayout.astro` after consent. Details in PRD §10.
+- **Adsterra**: `<AdsterraSlot format="...">` reads `PUBLIC_ADSTERRA_NATIVE` / `_300x250` / `_728x90` / `_320x50`. The HTML holds only a labelled, fixed-size box; `src/lib/ad-loader.ts` loads the unit in a sandboxed iframe after consent, when the box is near the viewport.
+- **Policy (both providers)**: ads only on article pages with ≥300 words; never on legal pages, 404, lists or home; max 3 units per viewport; each slot reserves its size (CLS 0) and carries the "Advertisement" label; nothing above the quick answer / codes card on the first screen; empty key = nothing rendered.
+- **Never add** Popunder, Smartlink / Direct Link, Interstitial, Social Bar or anti-adblock code (AdSense forbids pop-unders on the same site; a test in `tests/ads.test.ts` guards this).
+- How-to: `docs/ads.md`. Why each detail is the way it is: `docs/ad-provider-decisions.md`.
 
 ## Conversational Content Authoring (AI-native page generation)
 
@@ -95,6 +101,7 @@ pnpm check-sitemap    # scripts/check-sitemap.ts — verify all sitemap URLs ret
 pnpm check-links      # scripts/check-links.ts — audit dist/ internal links (run after build)
 pnpm check-i18n       # scripts/check-i18n.ts — translation coverage report (--strict to gate)
 pnpm check-content    # scripts/check-content.ts — content lint (no H1, alt text, link slashes)
+pnpm check-ads        # scripts/check-ads.ts — ad provider switch: builds none/adsterra/adsense with dummy keys, checks HTML + consent gate in headless Chrome
 pnpm refresh-audit    # scripts/refresh-audit.ts — deterministic freshness report (codes pages >7d, stale categories >90d)
 pnpm apply-template   # interactive template-apply CLI (hex→HSL theme, rewrite config/locales)
 pnpm new-post         # interactive MDX article scaffold

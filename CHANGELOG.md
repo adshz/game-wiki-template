@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Ad provider switch** — `PUBLIC_AD_PROVIDER` = `none` | `adsense` | `adsterra` (unset: `adsense` if `PUBLIC_ADSENSE_CLIENT` is set, else `none`). AdSense stays the preferred network; switching a site between networks is one env change and the inactive one leaves no markup, script or Privacy text.
+- **Adsterra slots** (`AdsterraSlot.astro`, Native Banner + Banner only) with per-site keys `PUBLIC_ADSTERRA_NATIVE` / `_300x250` / `_728x90` / `_320x50`: mid-article 300x250, end-of-article Native, desktop-only sticky 728x90 (appears after the first-screen cards), mobile-only 320x50 near the page end. Each unit loads only after cookie consent and near the viewport, inside a fixed-size sandboxed iframe (CLS 0).
+- Privacy page and cookie banner name Adsterra while it is the provider; `shared.adLabel` and `shared.consentTextAdsterra` locale strings (en/ja).
+- `pnpm check-ads` (also in CI): builds the three providers with dummy keys and verifies the HTML plus, in headless Chrome, that no ad host is requested before consent, the 3-unit cap and CLS 0. `tests/ads.test.ts` covers the policy.
+- `docs/ads.md` (how to switch ads on) and `docs/ad-provider-decisions.md` (design decisions and alternatives).
+
+### Changed
+- **Ad placement policy applies to AdSense too**: ads render only on article pages with at least ~300 words — no longer on the home page, lists, legal pages or thin articles (the AdSense sticky banner used to show on every page).
+- AdSense in-content unit is rendered by the new `EndOfArticleAd.astro` (same position); `InContentAd.astro` is now the mid-article slot.
+- Consent-gated trackers register separately, so a tracker that is off leaves no code in the page.
+
 ## [1.9.0] — 2026-08-16
 
 **专家团全面审计修复版：5 视角深挖（运行时/配置 CI/SEO i18n/安全 a11y/文档 DX），P0×5 + P1×10 + P2×30 全部清零。**

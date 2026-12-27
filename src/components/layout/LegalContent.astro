@@ -4,6 +4,7 @@
  * Renders different content based on the `page` prop. English only (per PRD).
  */
 import { site } from '~/config/site';
+import { adsEnabled, resolveAdConfig } from '~/lib/ads';
 
 interface Props {
   page: 'about' | 'privacy-policy' | 'terms-of-service' | 'copyright' | 'contact';
@@ -11,6 +12,9 @@ interface Props {
 const { page } = Astro.props;
 const game = site.game.name;
 const year = new Date().getFullYear();
+// The Privacy page names Adsterra only while it is the active ad provider.
+const adConfig = resolveAdConfig(import.meta.env);
+const adsterraOn = adConfig.provider === 'adsterra' && adsEnabled(adConfig);
 ---
 
 {
@@ -69,10 +73,23 @@ const year = new Date().getFullYear();
         privacy policies:
       </p>
       <ul>
-        <li>
-          <strong>Advertising partners</strong> (e.g. Google AdSense) — may use cookies to
-          serve relevant ads. You can opt out of personalized advertising via your browser settings.
-        </li>
+        {adsterraOn ? (
+          <li>
+            <strong>Advertising partner: Adsterra</strong> — ads on this site are served by
+            Adsterra. Ad code is loaded only after you accept the consent banner; Adsterra and
+            its advertisers may then use cookies and similar technologies, and process your IP
+            address and browser information, to deliver and measure ads. See the{' '}
+            <a href="https://adsterra.com/privacy-policy/" target="_blank" rel="noopener noreferrer">
+              Adsterra privacy policy
+            </a>
+            . If you decline the banner, no ads are loaded.
+          </li>
+        ) : (
+          <li>
+            <strong>Advertising partners</strong> (e.g. Google AdSense) — may use cookies to
+            serve relevant ads. You can opt out of personalized advertising via your browser settings.
+          </li>
+        )}
         <li>
           <strong>Analytics</strong> (e.g. Google Analytics, Cloudflare Web Analytics) — GA may
           collect anonymized usage data such as page views and approximate location (cookie-based,

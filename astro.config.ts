@@ -7,6 +7,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { locales, defaultLocale } from './src/i18n/routing';
+import { rehypeAdAnchor } from './src/lib/rehype-ad-anchor';
 
 /**
  * Build a map of page path → lastmod ISO date, read from MDX frontmatter
@@ -90,6 +91,10 @@ export default defineConfig({
     routing: {
       prefixDefaultLocale: false,
     },
+  },
+  markdown: {
+    // Marks the mid-article ad position (renders as nothing while ads are off).
+    rehypePlugins: [rehypeAdAnchor],
   },
   integrations: [
     mdx(),
