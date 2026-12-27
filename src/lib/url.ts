@@ -7,6 +7,7 @@
 
 import { defaultLocale, isLocale, type Locale } from '~/i18n/routing';
 import { siteUrl } from '~/config/site';
+import { permalinkFor } from '~/lib/permalinks';
 
 /** Build a path with the locale prefix applied (or none for default locale). */
 export function localizePath(path: string, locale: Locale): string {
@@ -33,9 +34,13 @@ export function listPath(category: string, locale: Locale): string {
   return localizePath(`/${category}`, locale);
 }
 
-/** Article detail URL. e.g. detailPath('bosses', 'emberfang', 'en') -> '/bosses/emberfang' */
+/**
+ * Article detail URL. e.g. detailPath('bosses', 'emberfang', 'en') -> '/bosses/emberfang'.
+ * An article with a `permalink` in its frontmatter uses that instead
+ * (detailPath('codes', 'all-codes', 'ja') -> '/ja/codes' when permalink is '/codes').
+ */
 export function detailPath(category: string, slug: string, locale: Locale): string {
-  return localizePath(`/${category}/${slug}`, locale);
+  return localizePath(permalinkFor(category, slug, locale) ?? `/${category}/${slug}`, locale);
 }
 
 /** Tag index URL for a locale. e.g. tagsPath('en') -> '/tags' */

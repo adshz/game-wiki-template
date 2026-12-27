@@ -14,6 +14,7 @@ import { CONTENT_TYPES } from '~/config/navigation';
 import { isLocale, defaultLocale, locales, type Locale } from '~/i18n/routing';
 import { getEntryWithFallback, localesForEntry, parseEntryId, type ResolvedEntry } from '~/lib/content';
 import { detailPath, languageAlternates, listPath } from '~/lib/url';
+import { entryForPermalink, listPathTaken, permalinkFor } from '~/lib/permalinks';
 
 export async function getStaticPaths() {
   const { getCollection } = await import('astro:content');
@@ -34,14 +35,15 @@ export async function getStaticPaths() {
   for (const locale of nonDefaultLocales) {
     // List page paths: one per category per locale.
     for (const ct of CONTENT_TYPES) {
-      paths.push({ params: { locale, slug: ct } });
+      if (!listPathTaken(ct, locale)) paths.push({ params: { locale, slug: ct } });
     }
 
     // Article paths from this locale's own MDX.
     for (const entry of published) {
       const parsed = parseEntryId(entry.id);
       if (!parsed || parsed.locale !== locale) continue;
-      paths.push({ params: { locale, slug: `${parsed.category}/${parsed.slug}` } });
+      const link = permalinkFor(parsed.category, parsed.slug, locale);
+      paths.push({ params: { locale, slug: link ? link.slice(1) : `${parsed.category}/${parsed.slug}` } });
     }
 
     // Also generate paths for English articles so fallback works at request
@@ -49,7 +51,8 @@ export async function getStaticPaths() {
     for (const entry of published) {
       const parsed = parseEntryId(entry.id);
       if (!parsed || parsed.locale !== defaultLocale) continue;
-      const slugStr = `${parsed.category}/${parsed.slug}`;
+      const link = permalinkFor(parsed.category, parsed.slug, locale);
+      const slugStr = link ? link.slice(1) : `${parsed.category}/${parsed.slug}`;
       // Avoid duplicate params (if same slug exists in both locales).
       const exists = paths.some((p) => p.params.locale === locale && p.params.slug === slugStr);
       if (!exists) {
@@ -79,9 +82,15 @@ let view: 'list' | 'article' | 'not-found' = 'not-found';
 let category = '';
 let resolved: ResolvedEntry | null = null;
 
-const articleSlug = parts.slice(1).join('/');
+const owner = entryForPermalink(parts.join('/'), locale);
+let articleSlug = parts.slice(1).join('/');
 
-if (parts.length === 1) {
+if (owner) {
+  category = owner.category;
+  articleSlug = owner.slug;
+  resolved = await getEntryWithFallback(category, articleSlug, locale);
+  view = resolved ? 'article' : 'not-found';
+} else if (parts.length === 1) {
   category = parts[0];
   view = CONTENT_TYPES.includes(category) ? 'list' : 'not-found';
 } else {

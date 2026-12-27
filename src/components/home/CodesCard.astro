@@ -1,0 +1,66 @@
+---
+/**
+ * CodesCard: a small "latest codes" card for the homepage.
+ *
+ * Codes matter (they are often the first thing a player wants), but the root
+ * page targets "<Game> Wiki", not "<Game> codes". So the homepage shows only
+ * the newest few active codes with a link to the full codes page, which keeps
+ * the H1, the full Active/Expired tables and the "Checked <date>" source line.
+ *
+ * Config, in the locale JSON:
+ *   "home": { "codesCard": { "title": "Latest codes", "limit": 3,
+ *             "linkLabel": "All codes and how to redeem", "entry": "codes/all-codes",
+ *             "empty": "No working codes right now." } }
+ * `entry` is "<category>/<slug>" of the codes article; its `codes` frontmatter
+ * is the only data source (no second list to keep in sync). Omit `codesCard`
+ * to hide the card.
+ */
+import CodeBlock from '~/components/article/CodeBlock.astro';
+import { getEntryWithFallback } from '~/lib/content';
+import { detailPath } from '~/lib/url';
+import type { Locale } from '~/i18n/routing';
+
+interface Props {
+  locale: Locale;
+  config: { title?: string; limit?: number; linkLabel?: string; entry?: string; empty?: string };
+  copiedText?: string;
+}
+const { locale, config, copiedText } = Astro.props;
+const [category, ...rest] = (config.entry ?? 'codes/all-codes').split('/');
+const slug = rest.join('/');
+const resolved = category && slug ? await getEntryWithFallback(category, slug, locale) : null;
+const data = resolved?.entry.data;
+const active = (data?.codes ?? []).filter((c) => c.status === 'active').slice(0, config.limit ?? 3);
+const href = detailPath(category, slug, locale);
+const checked = data?.lastModified ?? data?.date;
+const checkedText = checked
+  ? new Date(checked).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  : '';
+---
+
+{
+  resolved && (
+    <section class="section border-t border-border" aria-labelledby="home-codes">
+      <div class="card p-5 md:p-6">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="home-codes" class="text-xl font-bold">{config.title ?? 'Latest codes'}</h2>
+          {checkedText && <p class="text-sm text-muted-foreground">Checked {checkedText}</p>}
+        </div>
+        {active.length > 0 ? (
+          <ul class="mt-4 grid gap-3 sm:grid-cols-3">
+            {active.map((c) => (
+              <li>
+                <CodeBlock code={c.code} label={c.reward ?? ''} copiedText={copiedText} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="mt-3 text-muted-foreground">{config.empty ?? 'No working codes right now.'}</p>
+        )}
+        <a href={href} class="mt-4 inline-block font-semibold text-foreground hover:text-nav hover:underline">
+          {config.linkLabel ?? 'All codes'} →
+        </a>
+      </div>
+    </section>
+  )
+}
