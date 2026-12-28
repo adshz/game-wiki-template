@@ -89,6 +89,22 @@ Things to know:
 
 While Adsterra is the provider, the consent pop-up and the Privacy page name Adsterra. `public/ads.txt`: add Adsterra lines only if the dashboard gives you some for the site.
 
+### Privacy page
+
+The template's own Privacy page (`LegalContent.astro`) writes its advertising text from the build's settings. A site that keeps **its own Privacy page file** (a ported wiki) does not get that text unless the page renders the shared component:
+
+```astro
+---
+import AdPrivacy from '~/components/ads/AdPrivacy.astro';
+---
+<!-- the site's own sections … -->
+<AdPrivacy />
+```
+
+`<AdPrivacy />` adds "Advertising and cookies" (names the network) and "Your choices" (who is asked, what a refusal switches off, the `aw-geo` cookie, "Cookie settings"). It renders nothing while ads and Google Analytics are off, so it can stay in the page for good. Remove any sentence that says the site has no ads or no cookies, or wrap it in a check of `adsEnabled(resolveAdConfig(import.meta.env))`.
+
+**The build fails** when an ad provider is on and a Privacy page does not render the component, does not name the network, or still says "no ads", "cookies or ads", "(not active)" and the like (`src/lib/ad-privacy.ts`, run from `astro.config.ts` after every build; `tests/ad-privacy.test.ts`). The error lists each sentence to fix. This exists because a ported wiki went live with Adsterra on and a Privacy page that said "no cookies or ads".
+
 Each unit runs in a sandboxed iframe that cannot redirect the tab unless the visitor clicks the ad. If a unit never fills and you suspect the sandbox, set `PUBLIC_ADSTERRA_SANDBOX=off` on a test build to compare, and report what you find before leaving it off.
 
 ## AdSense

@@ -1,4 +1,7 @@
 import { defineConfig } from 'astro/config';
+import type { AstroIntegration } from 'astro';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
 import tailwind from '@astrojs/tailwind';
@@ -8,6 +11,14 @@ import * as path from 'node:path';
 
 import { locales, defaultLocale } from './src/i18n/routing';
 import { rehypeAdAnchor } from './src/lib/rehype-ad-anchor';
+import { resolveAdConfig, adsEnabled } from './src/lib/ads';
+import { privacyBuildProblems } from './src/lib/ad-privacy';
+
+// Vite's own .env reader, taken from the copy Astro builds with (vite is not a direct dependency).
+const nodeRequire = createRequire(import.meta.url);
+const { loadEnv } = createRequire(nodeRequire.resolve('astro/package.json'))('vite') as {
+  loadEnv: (mode: string, dir: string, prefix: string) => Record<string, string>;
+};
 
 /**
  * Build a map of page path → lastmod ISO date, read from MDX frontmatter
@@ -50,7 +61,8 @@ function buildLastmodMap(noindexPaths: Set<string>): Map<string, string> {
       const rel = path.relative(base, p).replace(/\.mdx$/, '');
       const [loc, cat, ...rest] = rel.split(path.sep);
       const slugPath = rest.join('/');
-      const articlePath = loc === defaultLocale ? `/${cat}/${slugPath}` : `/${loc}/${cat}/${slugPath}`;
+      const articlePath =
+        loc === defaultLocale ? `/${cat}/${slugPath}` : `/${loc}/${cat}/${slugPath}`;
       if (/^noindex:\s*true\s*$/m.test(fm)) noindexPaths.add(articlePath);
       map.set(articlePath, date.toISOString());
 
@@ -64,6 +76,32 @@ function buildLastmodMap(noindexPaths: Set<string>): Map<string, string> {
   };
   walk(base);
   return map;
+}
+
+/**
+ * Fails the build when ads are on and a Privacy page leaves them out or says
+ * the site has none (rules in src/lib/ad-privacy.ts). A site with its own
+ * Privacy page file gets the right text by rendering <AdPrivacy />.
+ */
+function adPrivacyGuard(): AstroIntegration {
+  return {
+    name: 'ad-privacy-guard',
+    hooks: {
+      'astro:build:done': ({ dir }) => {
+        // The same values the pages were built with: .env files, then the real environment.
+        const env = { ...loadEnv('production', process.cwd(), 'PUBLIC_'), ...process.env };
+        const config = resolveAdConfig(env);
+        if (!adsEnabled(config)) return;
+        const problems = privacyBuildProblems(fileURLToPath(dir), config.provider);
+        if (problems.length === 0) return;
+        throw new Error(
+          `Privacy page does not match the ads this build shows (PUBLIC_AD_PROVIDER=${config.provider}):\n` +
+            problems.map((p) => `  - ${p}`).join('\n') +
+            '\nFix: render <AdPrivacy /> from ~/components/ads/AdPrivacy.astro in the Privacy page and remove the wording above. See docs/ads.md, "Privacy page".',
+        );
+      },
+    },
+  };
 }
 
 const noindexPaths = new Set<string>();
@@ -123,6 +161,7 @@ export default defineConfig({
     }),
     tailwind({ applyBaseStyles: false }),
     icon(),
+    adPrivacyGuard(),
   ],
   vite: {
     resolve: {
