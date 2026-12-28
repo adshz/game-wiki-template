@@ -1,0 +1,126 @@
+---
+/**
+ * AdPrivacy — what the Privacy page must say while ads or Google Analytics are on:
+ * an "Advertising and cookies" section naming the ad network, and the "Your choices"
+ * section (who is asked for consent, what a refusal switches off, the aw-geo cookie,
+ * the "Cookie settings" button). Renders nothing when the build has no ads and no GA.
+ *
+ * LegalContent.astro uses it for the template's own Privacy page. A site that keeps
+ * its own Privacy page file (a ported wiki) must render it too:
+ *
+ *   import AdPrivacy from '~/components/ads/AdPrivacy.astro';
+ *   <AdPrivacy />
+ *
+ * and must not say "no ads" or "no cookies" elsewhere on the page. The build fails
+ * otherwise (src/lib/ad-privacy.ts), because a Privacy page that denies the ads a
+ * site shows is a false statement to visitors.
+ *
+ * `advertising={false}` leaves out the "Advertising and cookies" section, for a page
+ * that already names the network itself (LegalContent does, in its list of services).
+ */
+import { adsEnabled, resolveAdConfig } from '~/lib/ads';
+import { resolveConsentMode } from '~/lib/consent';
+import { AD_PRIVACY_MARKER } from '~/lib/ad-privacy';
+
+interface Props {
+  advertising?: boolean;
+}
+const { advertising = true } = Astro.props;
+
+const adConfig = resolveAdConfig(import.meta.env);
+const adsOn = adsEnabled(adConfig);
+const adsterraOn = adConfig.provider === 'adsterra' && adsOn;
+const gaOn = !!import.meta.env.PUBLIC_GA_ID;
+const umamiOn = !!import.meta.env.PUBLIC_UMAMI_SRC && !!import.meta.env.PUBLIC_UMAMI_WEBSITE_ID;
+const consentOn = adsOn || gaOn;
+const { mode: consentMode } = resolveConsentMode(import.meta.env.PUBLIC_CONSENT_MODE);
+---
+
+{
+  adsOn && advertising && (
+    <>
+      <h2>Advertising and cookies</h2>
+      {adsterraOn ? (
+        <p>
+          This site shows ads served by Adsterra, our advertising partner. Where ads are loaded,
+          Adsterra and its advertisers may use cookies and similar technologies, and process your IP
+          address and browser information, to deliver and measure ads. See the{' '}
+          <a href="https://adsterra.com/privacy-policy/" target="_blank" rel="noopener noreferrer">
+            Adsterra privacy policy
+          </a>
+          . Whether ads are loaded for you is explained under "Your choices" below.
+        </p>
+      ) : (
+        <p>
+          This site shows ads from Google AdSense. Third-party vendors, including Google, use
+          cookies to serve ads based on your earlier visits to this and other websites. You can opt
+          out of personalised advertising in{' '}
+          <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">
+            Google Ads Settings
+          </a>{' '}
+          or at{' '}
+          <a href="https://www.aboutads.info/choices/" target="_blank" rel="noopener noreferrer">
+            aboutads.info
+          </a>
+          .
+        </p>
+      )}
+    </>
+  )
+}
+{
+  consentOn && (
+    <>
+      <h2 {...{ [AD_PRIVACY_MARKER]: adConfig.provider }}>Your choices</h2>
+      {consentMode === 'region' && (
+        <p>
+          Visitors in the United Kingdom, the European Economic Area and Switzerland are asked
+          first, in a consent pop-up, and nothing in the list below loads before they answer. The
+          same applies when we cannot tell which country a visit comes from, or when your browser
+          sends a Global Privacy Control signal. Visitors in other countries are not asked:{' '}
+          {adsOn ? 'ads' : 'analytics'}
+          {adsOn && (gaOn || umamiOn) ? ' and analytics' : ''} load without a prompt. To tell the
+          two groups apart we read the country Cloudflare reports for the request and keep it for a
+          day in a cookie called aw-geo. It holds a two-letter country code and nothing else.
+        </p>
+      )}
+      {consentMode === 'all' && (
+        <p>
+          Every visitor is asked first, in a consent pop-up, and nothing in the list below loads
+          before they answer.
+        </p>
+      )}
+      {consentMode === 'none' && (
+        <p>
+          This site does not show a consent pop-up: {adsOn ? 'ads' : 'analytics'}
+          {adsOn && (gaOn || umamiOn) ? ' and analytics' : ''} load when you open a page. You can
+          switch them off as described below.
+        </p>
+      )}
+      <ul>
+        {adsOn && (
+          <li>
+            <strong>Advertising</strong>: with "Do not consent", or with the Advertising switch off,
+            no ad is loaded and nothing is requested from an advertising company.
+            {adsterraOn &&
+              ' The ad spaces may then show our own banners: plain links to our pages that use no cookies and contact no other site.'}
+          </li>
+        )}
+        {(gaOn || umamiOn) && (
+          <li>
+            <strong>Audience measurement</strong>: with "Do not consent", or with this switch off,{' '}
+            {gaOn ? 'Google Analytics is not loaded' : 'your page views are not counted'}
+            {gaOn && umamiOn ? ' and your page views are not counted by Umami' : ''}.
+          </li>
+        )}
+      </ul>
+      <p>
+        Wherever you are, you can change your choice at any time with the "Cookie settings" button
+        at the bottom of every page. Your choice is stored in your browser (localStorage), not on
+        our servers.
+        {umamiOn &&
+          ' We count how often the consent pop-up is shown and which button is used. These counts carry no identifier and are not linked to you.'}
+      </p>
+    </>
+  )
+}
