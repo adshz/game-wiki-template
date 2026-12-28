@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **A site with its own Privacy page file could go live with ads on and a Privacy page saying "no cookies or ads"** (happened on a ported wiki, 28 Dec 2026). The advertising and "Your choices" text is now one component, `src/components/ads/AdPrivacy.astro`, used by `LegalContent` and to be rendered by any own Privacy page. The build fails when a provider is on and a Privacy page does not render it, does not name the network, or denies ads (`src/lib/ad-privacy.ts`, hooked into `astro.config.ts`; `tests/ad-privacy.test.ts`; `docs/ads.md`, "Privacy page").
+- **Article pages could jump sideways while loading** (desktop layout shift 0.12 on a long page of a ported wiki over a slow connection). The sidebar column follows the article in the HTML, so the article was laid out alone until the column arrived. The row is now a grid from `lg` with the column's track reserved (`ArticlePage.astro`; `tests/ads.test.ts`).
 - `pnpm build` now runs `astro build --force`, so token-filled values (for example "Last verified" dates) never stay at a previous build's value when the MDX file is unchanged.
 
 ### Docs
