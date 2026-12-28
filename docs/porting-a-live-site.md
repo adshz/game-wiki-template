@@ -37,3 +37,9 @@ For sites that already run (hand-written `.astro` pages) and must keep their URL
    - Lighthouse and CLS at 390 px.
 10. **Refine:** run `/refine-taste` on the built pages at 390 and 1280 px.
 11. **Deploy:** copy `dist/` to the folder `coordinator/deploy.sh` ships (`preview/`), run `coordinator/deploy.sh <slug>` (same Worker), then re-run `check-url-parity` against the live URL list. Report "template live on <slug> <version>".
+
+## Lessons from the ports (27 Dec 2026)
+
+- **Stale build values:** `pnpm build` runs `astro build --force`, which clears Astro's content-layer cache. Without it, an MDX file that hasn't changed keeps the values filled in at its last build (for example a "Last verified" date or a code count read from `src/data`), even after a daily data refresh. If a site has its own build script, make sure it calls `pnpm build` or passes `--force`.
+- **Fonts:** preload only font files that exist in this site's own `public/fonts/`. Never copy another site's `<head>`: Eldforge's preload lines pointed other ports at missing files (404), and the header wrapped in the fallback font. Use `font-display: optional` on each `@font-face`, so a late font never swaps in and shifts the layout on a cold load. The template judge checks that every same-site file the home page loads returns 200.
+- **Sitemap home URL:** the sitemap writes the home page as the bare origin while the canonical is `/`. Search engines treat them as one URL, so no fix is needed.
