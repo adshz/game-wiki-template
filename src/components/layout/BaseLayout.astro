@@ -20,6 +20,8 @@ import CookieConsent from './CookieConsent.astro';
 import FontFaces from './FontFaces.astro';
 import { getUi } from '~/i18n/ui';
 import { adsEnabled, resolveAdConfig } from '~/lib/ads';
+import { CONSENT_COUNTRIES, GEO_COOKIE, UNKNOWN_COUNTRY, resolveConsentMode } from '~/lib/consent';
+import { usableHouseAds } from '~/config/house-ads';
 
 interface Props {
   title: string;
@@ -115,19 +117,46 @@ const adsenseClient =
   adConfig.provider === 'adsense' && adsEnabled(adConfig) ? adConfig.adsense.client : undefined;
 const adsterraOn = adConfig.provider === 'adsterra' && adsEnabled(adConfig);
 const needsConsent = !!(gaId || adsenseClient || adsterraOn);
+// Umami (optional, cookieless). Without a consent prompt on the site it counts
+// page views by itself. With one, page views are the "audience measurement"
+// purpose and are sent only once that is allowed (see the scripts below).
+const umamiSrc = String(import.meta.env.PUBLIC_UMAMI_SRC ?? '').trim();
+const umamiId = String(import.meta.env.PUBLIC_UMAMI_WEBSITE_ID ?? '').trim();
+const umamiOn = /^https:\/\/[^\s"'<>]+$/.test(umamiSrc) && /^[a-f0-9-]{8,64}$/i.test(umamiId);
+// Who is asked for consent (src/lib/consent.ts): region (default) | all | none.
+const { mode: consentMode, warning: consentWarning } = resolveConsentMode(
+  import.meta.env.PUBLIC_CONSENT_MODE,
+);
+if (consentWarning) console.warn(`[consent] ${consentWarning}`);
+const consentGeo = { countries: CONSENT_COUNTRIES.join(' '), cookie: GEO_COOKIE, unknown: UNKNOWN_COUNTRY };
+// Purposes this site really has; the pop-up lists only these.
+const consentPurposes = { ads: !!(adsenseClient || adsterraOn), stats: !!(gaId || umamiOn) };
+// Own banners for visitors who refuse ads (Adsterra slots only).
+const houseAdList = adsterraOn ? usableHouseAds() : [];
 
-// Consent banner labels (locale JSON `shared.*`; hardcoded fallbacks for a
-// locale whose JSON hasn't been translated yet).
-const sharedStrings = getUi(locale).shared as unknown as Record<string, any>;
-const consentLabels = {
-  title: sharedStrings.consentTitle ?? 'Cookies',
-  // The banner names the ad network when it is Adsterra (informed consent).
-  text: adsterraOn
-    ? (sharedStrings.consentTextAdsterra ??
-      'We use cookies for analytics and for ads served by Adsterra.')
-    : (sharedStrings.consentText ?? 'We use cookies for analytics and ads.'),
-  accept: sharedStrings.accept ?? 'Accept',
-  decline: sharedStrings.decline ?? 'Decline',
+// Consent pop-up text (locale JSON `consent.*`). The partner and the analytics
+// tool named are the ones this build really uses, nothing else.
+const consentStrings = ((getUi(locale) as unknown as Record<string, unknown>).consent ?? {}) as Record<
+  string,
+  string
+>;
+const adPartner = adsterraOn ? 'Adsterra' : 'Google AdSense';
+const fill = (text: string | undefined) => (text ?? '').replaceAll('{partner}', adPartner);
+const statsText = [gaId && consentStrings.statsGa, umamiOn && consentStrings.statsUmami]
+  .filter(Boolean)
+  .join(' ');
+const consentLabels: Record<string, string> = {
+  ...consentStrings,
+  rowAds: fill(consentStrings.rowAds),
+  adsTitle: fill(consentStrings.adsTitle),
+  statsText,
+  more: [
+    consentPurposes.ads && fill(consentStrings.moreAds),
+    umamiOn && consentStrings.moreUmami,
+    gaId && consentStrings.moreGa,
+  ]
+    .filter(Boolean)
+    .join(' '),
 };
 // Consent banner links to the localized privacy policy (informed consent).
 const footerStrings = (getUi(locale).footer ?? {}) as unknown as Record<string, string>;
@@ -217,21 +246,86 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
       → this block renders nothing → zero JS.
     */}
     {needsConsent && (
-      <script is:inline>
-        window.__awOnConsent = [];
-        window.__awLoadTrackers = () => {
-          if (window.__awTrackersLoaded) return;
-          window.__awTrackersLoaded = true;
-          // Consent signal for anything that waits on it (ad slots).
-          window.__awConsent = true;
-          for (const load of window.__awOnConsent) load();
-          document.dispatchEvent(new Event('aw:consent'));
+      <script is:inline define:vars={{ consentMode, consentGeo }}>
+        // Umami custom events: counters only, no personal data. Umami loads deferred, so wait
+        // for it briefly. Without a name it sends a page view.
+        window.__awTrack = (name, data) => {
+          let tries = 0;
+          const go = () => {
+            if (window.umami && window.umami.track) {
+              try {
+                if (name) window.umami.track(name, data);
+                else window.umami.track();
+              } catch {
+                /* analytics must never break the page */
+              }
+            } else if (tries++ < 20) setTimeout(go, 300);
+          };
+          go();
         };
+        // Who gets the cookie prompt (same rule as src/lib/consent.ts): in region mode a
+        // visitor in the UK, the EEA or Switzerland, one whose country is unknown, or a browser
+        // sending Global Privacy Control. The country is the cookie set by worker/index.js.
+        window.__awNeedsPrompt = (() => {
+          let group = 'unknown';
+          let ask = true;
+          try {
+            const m = document.cookie.match(new RegExp('(?:^|; )' + consentGeo.cookie + '=([A-Z]{2})'));
+            const c = m ? m[1] : '';
+            if (c && c !== consentGeo.unknown)
+              group = consentGeo.countries.split(' ').includes(c) ? 'uk-eea-ch' : 'rest';
+            ask = group !== 'rest' || !!navigator.globalPrivacyControl;
+          } catch {
+            /* keep: ask */
+          }
+          // One event per page view: the visitor's country group and the site's mode.
+          window.__awTrack('consent-region', { group, mode: consentMode });
+          if (consentMode === 'all') return true;
+          if (consentMode === 'none') return false;
+          return ask;
+        })();
+        // Trackers register under a purpose and start once, when that purpose is allowed:
+        // `ads` (ad network) or `stats` (audience measurement). CookieConsent calls
+        // __awLoadTrackers with the visitor's choice; no argument means everything.
+        window.__awOnConsent = { ads: [], stats: [] };
+        window.__awGranted = { ads: false, stats: false };
+        window.__awLoadTrackers = (choice) => {
+          const allow = choice || { ads: true, stats: true };
+          for (const purpose of ['ads', 'stats']) {
+            if (!allow[purpose] || window.__awGranted[purpose]) continue;
+            window.__awGranted[purpose] = true;
+            for (const load of window.__awOnConsent[purpose]) load();
+            if (purpose === 'ads') {
+              // Consent signal for the ad slots (src/lib/ad-loader.ts).
+              window.__awConsent = true;
+              document.dispatchEvent(new Event('aw:consent'));
+            }
+          }
+        };
+      </script>
+    )}
+    {/*
+      Umami (optional): our own cookieless page counter. No consent prompt on the site =
+      it counts page views by itself. With a prompt, page views wait for the "audience
+      measurement" purpose; the consent counters above are sent either way (no identifier).
+    */}
+    {umamiOn && (
+      <script
+        is:inline
+        defer
+        src={umamiSrc}
+        data-website-id={umamiId}
+        data-auto-track={needsConsent ? 'false' : undefined}
+      ></script>
+    )}
+    {umamiOn && needsConsent && (
+      <script is:inline>
+        window.__awOnConsent.stats.push(() => window.__awTrack());
       </script>
     )}
     {gaId && (
       <script is:inline define:vars={{ gaId }}>
-        window.__awOnConsent.push(() => {
+        window.__awOnConsent.stats.push(() => {
           const s = document.createElement('script');
           s.async = true;
           s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
@@ -247,7 +341,7 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
     )}
     {adsenseClient && (
       <script is:inline define:vars={{ adsenseClient }}>
-        window.__awOnConsent.push(() => {
+        window.__awOnConsent.ads.push(() => {
           const s = document.createElement('script');
           s.async = true;
           s.crossOrigin = 'anonymous';
@@ -271,9 +365,16 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
       only while ads are on; each takes an equal share of the column and its
       unit sticks while the track scrolls by.
     */}
+    {houseAdList.length > 0 && (
+      <script is:inline type="application/json" id="aw-house-ads" set:html={JSON.stringify(houseAdList)} />
+    )}
     {adsterraOn && (
       <style is:inline>
-        html:not(.aw-ads-on) .aw-ad{display:none!important}
+        html:not(.aw-ads-on):not(.aw-house-on) .aw-ad{display:none!important}
+        .aw-house{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-sizing:border-box;width:100%;height:100%;padding:6px 10px;overflow:hidden;border:1px solid hsl(var(--border));border-radius:6px;background:hsl(var(--muted));color:hsl(var(--foreground));text-align:center;text-decoration:none;font-size:13px;line-height:1.25}
+        .aw-house b{font-size:14px}
+        .aw-house span{color:hsl(var(--muted-foreground))}
+        .aw-house img{max-width:100%;max-height:55%;object-fit:cover;border-radius:4px;margin-bottom:6px}
         .aw-ad-native{height:var(--aw-ad-h)}
         @media (min-width:768px){.aw-ad-native{height:var(--aw-ad-h-md)}}
         .aw-rail,.aw-side-track{display:none}
@@ -285,9 +386,22 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
         }
       </style>
       <script is:inline>
+        // Reserve the slots before first paint for a visitor whose ads will load: one who
+        // accepted, or one who is not asked. Not while ads recently failed to fill in this tab
+        // (see ad-loader: slots stay collapsed). A visitor who refused ads gets the slots too
+        // when the site has house banners to put in them.
         try {
-          if (localStorage.getItem('aw-cookie-consent') === 'accepted')
+          const choice = localStorage.getItem('aw-cookie-consent');
+          const nf = Number(sessionStorage.getItem('aw-nofill') || 0);
+          const ads =
+            choice === 'accepted' ||
+            choice === 'ads' ||
+            (choice === null && window.__awNeedsPrompt === false);
+          const refused = choice === 'declined' || choice === 'stats';
+          if (ads && !(nf > 0 && Date.now() - nf < 600000))
             document.documentElement.classList.add('aw-ads-on');
+          else if (refused && document.getElementById('aw-house-ads'))
+            document.documentElement.classList.add('aw-house-on');
         } catch {
           /* storage unavailable */
         }
@@ -356,12 +470,8 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
     {/* Consent banner — only rendered when tracking env vars are set. */}
     {needsConsent && (
       <CookieConsent
-        labels={{
-          title: consentLabels.title,
-          text: consentLabels.text,
-          accept: consentLabels.accept,
-          decline: consentLabels.decline,
-        }}
+        labels={consentLabels}
+        purposes={consentPurposes}
         privacyHref={privacyHref}
         privacyLabel={privacyLabel}
       />

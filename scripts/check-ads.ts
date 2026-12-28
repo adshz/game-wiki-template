@@ -31,6 +31,13 @@
  *                           an article and on the home page; a unit that does
  *                           not fill turns invisible
  *
+ *   consent               → the three PUBLIC_CONSENT_MODE values against visitors
+ *                           from different countries (the aw-geo cookie the
+ *                           Worker sets); the pop-up's keyboard and 360px
+ *                           behaviour; the purposes and their switches; house
+ *                           banners after "Do not consent"; Umami page views
+ *                           only once audience measurement is allowed
+ *
  * Chrome: set CHROME_PATH, or have Google Chrome / Chromium installed.
  * Without one, part 2 is skipped locally and FAILS in CI.
  *
@@ -62,6 +69,8 @@ const ADSTERRA_KEYS = {
 const AD_HOSTS = new Set(Object.values(ADSTERRA_KEYS).map((u) => new URL(u).hostname));
 /** Outside hosts the demo content itself uses (YouTube thumbnails of the Video component). */
 const CONTENT_HOSTS = new Set(['i.ytimg.com']);
+/** Dummy Umami host of the `all` build: our own counter, not advertising. Recorded apart. */
+const UMAMI_HOST = 'stats.invalid';
 
 const ADSENSE_KEYS = {
   PUBLIC_ADSENSE_CLIENT: 'ca-pub-0000000000000000',
@@ -205,6 +214,7 @@ const ADSTERRA_TRACE = new RegExp(
     'aw-ads-on',
     'aw-rail',
     'aw-side-track',
+    'aw-house',
     'aw-ad-anchor',
     'atOptions',
   ].join('|'),
@@ -239,7 +249,11 @@ const noneDir = build('none', { PUBLIC_AD_PROVIDER: 'none' });
     'none: no AdSense markup or script in any file',
     adsense.slice(0, 3).join(', '),
   );
-  check(!read(noneDir, LONG_ARTICLE).includes('id="cookie-consent"'), 'none: no cookie banner');
+  check(
+    !read(noneDir, LONG_ARTICLE).includes('id="cookie-consent"') &&
+      !/__awNeedsPrompt|data-consent-open|aw-geo/.test(read(noneDir, LONG_ARTICLE)),
+    'none: no consent pop-up, no "Cookie settings" button, no consent script',
+  );
   check(
     !/Adsterra/.test(read(noneDir, 'privacy-policy/index.html')),
     'none: Privacy page does not mention Adsterra',
@@ -355,7 +369,7 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
     `${labels}/${slots.length}`,
   );
   check(
-    /html:not\(\.aw-ads-on\) \.aw-ad\{display:none!important\}/.test(article),
+    /html:not\(\.aw-ads-on\):not\(\.aw-house-on\) \.aw-ad\{display:none!important\}/.test(article),
     'adsterra: slots are hidden until consent',
   );
   check(
@@ -441,13 +455,16 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
     'adsterra: Privacy page names Adsterra',
   );
   check(
-    /id="cookie-consent"[\s\S]*?ads served by Adsterra/.test(article),
-    'adsterra: cookie banner names Adsterra',
+    /id="cookie-consent"[\s\S]*?served by Adsterra/.test(article) &&
+      /data-consent-switch="ads"/.test(article) &&
+      !/data-consent-switch="stats"/.test(article) &&
+      !/Umami|Google/.test(article.slice(article.indexOf('id="cookie-consent"'))),
+    'adsterra: consent pop-up names Adsterra and lists only the purposes this build has',
   );
   const ja = read(adsterraDir, 'ja/bosses/emberfang/index.html');
   check(
     /id="cookie-consent"[\s\S]*?Adsterra/.test(ja) && />広告<\/span>/.test(ja),
-    'adsterra: ja banner names Adsterra, label is localized',
+    'adsterra: ja pop-up names Adsterra, label is localized',
   );
   const adsense = filesMatching(adsterraDir, ADSENSE_TRACE);
   check(
@@ -498,6 +515,43 @@ const adsenseDir = build('adsense', { PUBLIC_AD_PROVIDER: 'adsense' });
   check(
     !/Adsterra/.test(read(adsenseDir, 'privacy-policy/index.html')),
     'adsense: Privacy page does not mention Adsterra',
+  );
+}
+
+// consent modes (PUBLIC_CONSENT_MODE): the adsterra build above is the default, `region`.
+const allDir = build('adsterra, consent mode all, with Umami', {
+  PUBLIC_AD_PROVIDER: 'adsterra',
+  PUBLIC_CONSENT_MODE: 'all',
+  PUBLIC_UMAMI_SRC: `https://${UMAMI_HOST}/script.js`,
+  PUBLIC_UMAMI_WEBSITE_ID: '01234567-89ab-cdef-0123-456789abcdef',
+});
+const noPromptDir = build('adsterra, consent mode none', {
+  PUBLIC_AD_PROVIDER: 'adsterra',
+  PUBLIC_CONSENT_MODE: 'none',
+});
+{
+  const page = read(allDir, LONG_ARTICLE);
+  check(
+    /<script defer src="https:\/\/stats\.invalid\/script\.js" data-website-id="[^"]+" data-auto-track="false">/.test(
+      page,
+    ),
+    'umami: with a consent pop-up on the site, page views wait for the audience-measurement purpose',
+  );
+  check(
+    /data-consent-switch="stats"/.test(page) && /Page-view counts with Umami/.test(page),
+    'umami: the pop-up lists audience measurement and names Umami',
+  );
+  const privacy = read(adsterraDir, 'privacy-policy/index.html');
+  check(
+    /Your choices/.test(privacy) &&
+      /United Kingdom, the European Economic Area and Switzerland/.test(privacy) &&
+      /not\s+asked/.test(privacy) &&
+      /Cookie settings/.test(privacy),
+    'privacy page: says who is asked, who is not, and how to switch ads off',
+  );
+  check(
+    /does not show a consent pop-up/.test(read(noPromptDir, 'privacy-policy/index.html')),
+    'privacy page: mode none says there is no pop-up',
   );
 }
 
@@ -552,6 +606,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 interface Session {
   page: Page;
   external: string[];
+  /** Requests to the dummy Umami host (our own counter). */
+  umami: string[];
   close: () => Promise<void>;
 }
 
@@ -565,6 +621,7 @@ async function open(
   const page = await context.newPage();
   await page.setViewport({ ...viewport, isMobile: mobile, hasTouch: mobile });
   const external: string[] = [];
+  const umami: string[] = [];
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const u = new URL(req.url());
@@ -573,7 +630,8 @@ async function open(
       return;
     }
     // Site content that is not advertising (video thumbnails) is blocked but not counted.
-    if (!CONTENT_HOSTS.has(u.hostname)) external.push(u.hostname);
+    if (u.hostname === UMAMI_HOST) umami.push(u.pathname);
+    else if (!CONTENT_HOSTS.has(u.hostname)) external.push(u.hostname);
     void req.abort();
   });
   // Layout shift, as Chrome reports it. One shift is left out: the site
@@ -601,7 +659,7 @@ async function open(
       }
     }).observe({ type: 'layout-shift', buffered: true });
   });
-  return { page, external, close: () => context.close() };
+  return { page, external, umami, close: () => context.close() };
 }
 
 async function scrollThrough(page: Page) {
@@ -684,6 +742,297 @@ const layout = (page: Page) =>
     };
   });
 
+/** The consent pop-up, the three modes and the house banners. */
+async function consentChecks(browser: Browser, origin: string) {
+  const ARTICLE = '/bosses/emberfang';
+  const DESKTOP = { width: 1280, height: 900 };
+  const SMALL = { width: 360, height: 740 };
+  const state = (page: Page) =>
+    page.evaluate(() => {
+      const wrap = document.getElementById('cookie-consent');
+      const box = wrap?.querySelector('[data-consent-dialog]')?.getBoundingClientRect();
+      return {
+        open: !!wrap && !wrap.hidden && wrap.getClientRects().length > 0,
+        stored: localStorage.getItem('aw-cookie-consent'),
+        frames: document.querySelectorAll('[data-aw-ad-box] iframe').length,
+        house: Array.from(document.querySelectorAll('.aw-house')).filter(
+          (el) => el.getClientRects().length > 0,
+        ).length,
+        houseLinks: Array.from(document.querySelectorAll<HTMLAnchorElement>('.aw-house')).map((a) =>
+          a.getAttribute('href'),
+        ),
+        focusInside: !!wrap && wrap.contains(document.activeElement),
+        scrollLocked: getComputedStyle(document.documentElement).overflow === 'hidden',
+        fits:
+          !!box &&
+          box.left >= 0 &&
+          box.right <= document.documentElement.clientWidth &&
+          box.top >= 0 &&
+          box.bottom <= window.innerHeight,
+        settings: document.querySelectorAll('[data-consent-open]').length,
+        cls: (window as unknown as { __cls: number }).__cls,
+      };
+    });
+  /** Open a page as a visitor from `country` (the cookie the Worker would set). */
+  const from = async (
+    base: string,
+    country: string | null,
+    viewport = DESKTOP,
+    opts: { gpc?: boolean } = {},
+  ) => {
+    const s = await open(browser, viewport, viewport.width < 500);
+    if (country) await s.page.setCookie({ name: 'aw-geo', value: country, url: base });
+    if (opts.gpc) {
+      await s.page.evaluateOnNewDocument(
+        'Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get: () => true });',
+      );
+    }
+    await s.page.goto(base + ARTICLE, { waitUntil: 'networkidle0' });
+    await sleep(400);
+    return s;
+  };
+  const serveDir = async (dir: string) => {
+    const server = await serve(dir);
+    return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  };
+
+  console.log('\n▶ consent: mode region (default)');
+  {
+    let s = await from(origin, 'US');
+    let st = await state(s.page);
+    check(
+      !st.open && st.frames > 0 && s.external.some((h) => AD_HOSTS.has(h)) && st.stored === null,
+      'region, visitor in the US: no pop-up, ads load straight away',
+      JSON.stringify({ open: st.open, frames: st.frames }),
+    );
+    check(st.settings === 1, 'region, visitor in the US: "Cookie settings" is on the page');
+    await s.page.click('[data-consent-open]');
+    await sleep(300);
+    st = await state(s.page);
+    check(st.open, '"Cookie settings" reopens the pop-up for a visitor who was never asked');
+    await Promise.all([
+      s.page.waitForNavigation({ waitUntil: 'networkidle0' }),
+      s.page.click('[data-consent-decline]'),
+    ]);
+    await sleep(400);
+    const afterReload = s.external.length;
+    await scrollThrough(s.page);
+    st = await state(s.page);
+    check(
+      st.stored === 'declined' && st.frames === 0 && s.external.length === afterReload && !st.open,
+      'switching ads off reloads the page: no ad frame and no outside request afterwards',
+      JSON.stringify({ stored: st.stored, frames: st.frames }),
+    );
+    await s.close();
+
+    for (const [who, country, opts] of [
+      ['in Germany', 'DE', {}],
+      ['in the UK', 'GB', {}],
+      ['in Switzerland', 'CH', {}],
+      ['with an unknown country', 'XX', {}],
+      ['with no country cookie', null, {}],
+      ['in the US with Global Privacy Control', 'US', { gpc: true }],
+    ] as const) {
+      s = await from(origin, country, DESKTOP, opts);
+      await scrollThrough(s.page);
+      st = await state(s.page);
+      check(
+        st.open && st.frames === 0 && s.external.length === 0,
+        `region, visitor ${who}: pop-up shown, nothing loads before the answer`,
+        JSON.stringify({ open: st.open, frames: st.frames, external: s.external }),
+      );
+      await s.close();
+    }
+  }
+
+  for (const [name, viewport] of [
+    ['desktop', DESKTOP],
+    ['360px phone', SMALL],
+  ] as const) {
+    console.log(`\n▶ consent: the pop-up (${name})`);
+    const s = await from(origin, 'DE', viewport);
+    let st = await state(s.page);
+    check(
+      st.open && st.focusInside && st.scrollLocked && st.fits,
+      `${name}: pop-up is open at once, inside the screen, focus in it, page scroll locked`,
+      JSON.stringify(st),
+    );
+    await s.page.keyboard.press('Escape');
+    await s.page.mouse.click(3, 3);
+    for (let i = 0; i < 12; i++) await s.page.keyboard.press('Tab');
+    st = await state(s.page);
+    check(
+      st.open && st.focusInside,
+      `${name}: Escape and a click outside do nothing; Tab stays inside the pop-up`,
+    );
+    const labels = await s.page.evaluate(() =>
+      ['[data-consent-decline]', '[data-consent-accept]', '[data-consent-manage]'].map((sel) => {
+        const el = document.querySelector<HTMLElement>(sel)!;
+        const r = el.getBoundingClientRect();
+        return { text: el.textContent!.trim(), w: Math.round(r.width), h: Math.round(r.height) };
+      }),
+    );
+    check(
+      labels.map((l) => l.text).join('|') === 'Do not consent|Consent|Manage options' &&
+        labels[0].w === labels[1].w &&
+        labels[0].h === labels[1].h,
+      `${name}: "Do not consent" and "Consent" are the same size, "Manage options" below`,
+      JSON.stringify(labels),
+    );
+    await s.page.click('[data-consent-manage]');
+    await sleep(250);
+    const second = await s.page.evaluate(() => ({
+      switches: Array.from(document.querySelectorAll('#cookie-consent [role="switch"]'))
+        .filter((el) => el.getClientRects().length > 0)
+        .map(
+          (el) =>
+            `${el.getAttribute('aria-label')}:${el.getAttribute('aria-checked')}${(el as HTMLButtonElement).disabled ? ':fixed' : ''}`,
+        ),
+      buttons: ['[data-consent-accept-all]', '[data-consent-confirm]'].map((sel) =>
+        document.querySelector(sel)!.textContent!.trim(),
+      ),
+    }));
+    st = await state(s.page);
+    check(
+      second.switches.join('|') === 'Advertising (Adsterra):false|Essential:true:fixed' &&
+        second.buttons.join('|') === 'Accept all|Confirm choices' &&
+        st.fits &&
+        st.focusInside,
+      `${name}: "Manage options" lists Advertising (off) and Essential (always on)`,
+      JSON.stringify(second),
+    );
+    // Confirm with Advertising switched on: ads load, without a reload.
+    await s.page.click('[data-consent-switch="ads"]');
+    await s.page.click('[data-consent-confirm]');
+    await sleep(600);
+    st = await state(s.page);
+    check(
+      st.stored === 'ads' && !st.open && st.frames > 0 && !st.scrollLocked,
+      `${name}: confirming with Advertising on stores the choice and loads ads`,
+      JSON.stringify({ stored: st.stored, frames: st.frames }),
+    );
+    await s.close();
+  }
+
+  console.log('\n▶ consent: "Do not consent" and the house banners');
+  for (const [name, viewport] of [
+    ['desktop', DESKTOP],
+    ['360px phone', SMALL],
+  ] as const) {
+    const s = await from(origin, 'DE', viewport);
+    await s.page.click('[data-consent-decline]');
+    await sleep(500);
+    await scrollThrough(s.page);
+    let st = await state(s.page);
+    check(
+      st.stored === 'declined' && st.frames === 0 && s.external.length === 0,
+      `${name}: "Do not consent" loads nothing from any outside host`,
+      JSON.stringify({ stored: st.stored, external: s.external }),
+    );
+    check(
+      st.house >= 3 && st.houseLinks.every((h) => !!h && h.startsWith('/')),
+      `${name}: the ad slots show our own banners, links to this site`,
+      JSON.stringify({ shown: st.house, links: st.houseLinks }),
+    );
+    const hidden = await s.page.evaluate(
+      () =>
+        Array.from(document.querySelectorAll('.aw-rail, .aw-side-track')).filter(
+          (el) => el.getClientRects().length > 0,
+        ).length,
+    );
+    check(hidden === 0, `${name}: rails and extra sidebar units stay hidden without ads`);
+    // Next page view: slots are reserved from first paint, nothing shifts, still no request.
+    await s.page.goto(origin + ARTICLE, { waitUntil: 'networkidle0' });
+    await scrollThrough(s.page);
+    st = await state(s.page);
+    check(
+      !st.open && st.house >= 3 && st.cls === 0 && s.external.length === 0,
+      `${name}: on the next page the house banners are there from the start (CLS 0), no pop-up`,
+      JSON.stringify({ open: st.open, house: st.house, cls: st.cls }),
+    );
+    await s.close();
+  }
+
+  console.log('\n▶ consent: mode all (with Umami)');
+  {
+    const { server, base } = await serveDir(allDir);
+    let s = await from(base, 'US');
+    let st = await state(s.page);
+    check(
+      st.open && st.frames === 0 && s.external.length === 0,
+      'all, visitor in the US: pop-up shown, nothing loads before the answer',
+    );
+    check(
+      s.umami.length > 0,
+      'all: the Umami script is our own counter and loads without waiting (no cookie)',
+    );
+    const calls = async () =>
+      s.page.evaluate(() => (window as unknown as { __umami: string[] }).__umami);
+    await s.close();
+
+    // A stand-in for Umami records what the page sends to it.
+    s = await open(browser, DESKTOP);
+    await s.page.setCookie({ name: 'aw-geo', value: 'US', url: base });
+    await s.page.evaluateOnNewDocument(
+      'window.__umami = []; window.umami = { track: (name) => window.__umami.push(name || "pageview") };',
+    );
+    await s.page.goto(base + ARTICLE, { waitUntil: 'networkidle0' });
+    await sleep(500);
+    let sent = await calls();
+    check(
+      sent.includes('consent-prompt-shown') &&
+        sent.includes('consent-region') &&
+        !sent.includes('pageview'),
+      'umami: before the answer only the consent counters are sent, no page view',
+      sent.join(),
+    );
+    await s.page.click('[data-consent-manage]');
+    await sleep(200);
+    const both = await s.page.evaluate(() =>
+      Array.from(document.querySelectorAll('#cookie-consent [data-consent-switch]')).map(
+        (el) => `${el.getAttribute('data-consent-switch')}:${el.getAttribute('aria-checked')}`,
+      ),
+    );
+    check(
+      both.join() === 'ads:false,stats:false',
+      'umami: Advertising and Audience measurement each have a switch, both off by default',
+      both.join(),
+    );
+    await s.page.click('[data-consent-switch="stats"]');
+    await s.page.click('[data-consent-confirm]');
+    await sleep(600);
+    sent = await calls();
+    st = await state(s.page);
+    check(
+      st.stored === 'stats' &&
+        sent.includes('pageview') &&
+        sent.includes('consent-manage-opened') &&
+        sent.includes('consent-confirm-choices') &&
+        st.frames === 0 &&
+        s.external.length === 0 &&
+        st.house >= 1,
+      'umami: measurement on, advertising off: the page view is counted, no ad loads, house banners show',
+      JSON.stringify({ stored: st.stored, sent, frames: st.frames, house: st.house }),
+    );
+    await s.close();
+    server.close();
+  }
+
+  console.log('\n▶ consent: mode none');
+  {
+    const { server, base } = await serveDir(noPromptDir);
+    const s = await from(base, 'DE');
+    const st = await state(s.page);
+    check(
+      !st.open && st.frames > 0 && st.settings === 1,
+      'none, visitor in Germany: no pop-up, ads load, "Cookie settings" is still there',
+      JSON.stringify({ open: st.open, frames: st.frames }),
+    );
+    await s.close();
+    server.close();
+  }
+}
+
 async function browserChecks(chrome: string) {
   const server = await serve(adsterraDir);
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -708,6 +1057,9 @@ async function browserChecks(chrome: string) {
     return s;
   };
   const visit = async (s: Session, url: string) => {
+    // Every ad request is blocked here, so each page ends in "no fill". Forget that, so
+    // the next page is judged on its own (the pause itself is checked further down).
+    await s.page.evaluate(() => sessionStorage.removeItem('aw-nofill'));
     await s.page.goto(url, { waitUntil: 'networkidle0' });
     await scrollThrough(s.page);
     await s.page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
@@ -752,9 +1104,18 @@ async function browserChecks(chrome: string) {
         'declined: no request to any outside host, also after reload',
         s.external.join(', '),
       );
+      const houseShown = await s.page.evaluate(
+        () =>
+          Array.from(document.querySelectorAll('.aw-ad')).filter(
+            (el) => el.getClientRects().length > 0,
+          ).length ===
+          Array.from(document.querySelectorAll('.aw-house')).filter(
+            (el) => el.getClientRects().length > 0,
+          ).length,
+      );
       check(
-        snap.allFrames === 0 && snap.visibleSlots === 0,
-        'declined: no iframe, no empty ad box',
+        snap.allFrames === 0 && houseShown,
+        'declined: no iframe, no empty ad box (every slot shown holds a house banner)',
       );
       await s.close();
     }
@@ -986,6 +1347,16 @@ async function browserChecks(chrome: string) {
         JSON.stringify(after),
       );
 
+      await s.page.reload({ waitUntil: 'networkidle0' });
+      await scrollThrough(s.page);
+      const before = s.external.length;
+      const paused = await snapshot(s.page);
+      check(
+        paused.visibleSlots === 0 && paused.allFrames === 0 && s.external.length === before,
+        `${name}: after a page where nothing filled, the next page shows no slot and requests nothing`,
+        JSON.stringify({ slots: paused.visibleSlots, frames: paused.allFrames }),
+      );
+
       await visit(s, HOME);
       const home = await snapshot(s.page);
       const homeLayout = await layout(s.page);
@@ -1006,6 +1377,8 @@ async function browserChecks(chrome: string) {
       check(home.cls === 0, `${name}: home page layout shift (CLS) is 0`, String(home.cls));
       await s.close();
     }
+
+    await consentChecks(browser, origin);
   } finally {
     await browser.close();
     server.close();
