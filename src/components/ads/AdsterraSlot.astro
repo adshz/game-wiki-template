@@ -7,6 +7,9 @@
  *   - 300x250  → PUBLIC_ADSTERRA_300x250
  *   - 728x90   → PUBLIC_ADSTERRA_728x90
  *   - 320x50   → PUBLIC_ADSTERRA_320x50
+ *   - 160x600  → PUBLIC_ADSTERRA_160x600
+ *   - 160x300  → PUBLIC_ADSTERRA_160x300
+ *   - 468x60   → PUBLIC_ADSTERRA_468x60
  * Each value is the WHOLE script URL from that unit's dashboard snippet
  * (the src of its <script> tag). The ad host and the key are both read from
  * it — no Adsterra host is written anywhere in the template.
@@ -20,9 +23,10 @@
  * creative itself is loaded by src/lib/ad-loader.ts — after consent, when
  * the box is near the viewport, inside a fixed-size iframe.
  *
- * Page-level rules (which pages, how many units) live in planArticleAds();
- * place this component through InContentAd / EndOfArticleAd / StickyBanner
- * rather than directly.
+ * Which pages get which units is decided in src/lib/ads.ts (planPageAds,
+ * planArticleAds); the placements are TopBannerAd and SideRailAds in the
+ * layout, and InContentAd, EndOfArticleAd and the sidebar stack in
+ * ArticlePage. The same format may be placed more than once on a page.
  *
  * Usage:
  *   <AdsterraSlot format="300x250" position="in-content" />

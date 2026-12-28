@@ -1,0 +1,21 @@
+---
+/**
+ * TopBannerAd — the banner between the site header and the page body.
+ *
+ * Rendered by LocaleLayout on every page except those it is told are ad-free
+ * (legal pages). The 404 page does not use LocaleLayout, so it has none. Home,
+ * hub and list pages included.
+ *
+ *   - 768px and wider: 728x90 (PUBLIC_ADSTERRA_728x90)
+ *   - narrower:        320x50 (PUBLIC_ADSTERRA_320x50)
+ *
+ * Adsterra only; renders nothing for any other provider or an empty key. The
+ * slot reserves its height (label + banner), so a returning visitor who
+ * accepted the cookie banner gets the space from first paint and nothing
+ * jumps. Before consent the slot is not shown at all.
+ */
+import AdsterraSlot from './AdsterraSlot.astro';
+---
+
+<AdsterraSlot format="728x90" position="top-banner" class="hidden py-2 md:block" />
+<AdsterraSlot format="320x50" position="top-banner-mobile" class="py-2 md:hidden" />

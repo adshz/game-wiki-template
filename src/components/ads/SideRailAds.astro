@@ -1,0 +1,19 @@
+---
+/**
+ * SideRailAds — a 160x600 unit fixed in the empty margin left and right of
+ * the content (PUBLIC_ADSTERRA_160x600), on screens wide and tall enough to
+ * have room for it: 1680px by 740px and up (see the style block in
+ * BaseLayout). Hidden on anything smaller, so a rail never covers content.
+ *
+ * Rendered by LocaleLayout next to TopBannerAd, on the same pages. Both rails
+ * use the one 160x600 key: each unit runs in its own iframe, so a key can
+ * appear more than once on a page.
+ *
+ * The rails sit just outside the layout's 80rem content column. A site with
+ * another content width sets `--aw-content-w` and the breakpoint to match.
+ */
+import AdsterraSlot from './AdsterraSlot.astro';
+---
+
+<div class="aw-rail aw-rail-l"><AdsterraSlot format="160x600" position="rail-left" /></div>
+<div class="aw-rail aw-rail-r"><AdsterraSlot format="160x600" position="rail-right" /></div>

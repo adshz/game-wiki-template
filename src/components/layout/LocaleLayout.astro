@@ -9,6 +9,9 @@ import BaseLayout from './BaseLayout.astro';
 import SiteHeader from '~/components/header/SiteHeader.astro';
 import SiteFooter from '~/components/footer/SiteFooter.astro';
 import StickyBanner from '~/components/ads/StickyBanner.astro';
+import TopBannerAd from '~/components/ads/TopBannerAd.astro';
+import SideRailAds from '~/components/ads/SideRailAds.astro';
+import { planPageAds, resolveAdConfig } from '~/lib/ads';
 import { type Locale } from '~/i18n/routing';
 import { getUi } from '~/i18n/ui';
 
@@ -32,13 +35,18 @@ interface Props {
   articlePublished?: Date;
   articleModified?: Date;
   /**
-   * Page passes the ad policy (planArticleAds: article with enough words and
-   * a sticky unit configured). Default false — legal pages, lists and the
-   * home page never get the sticky banner.
+   * AdSense sticky strip: the page passes the ad policy (planArticleAds:
+   * article with enough words and a sticky slot configured). Default false.
    */
   stickyAd?: boolean;
+  /**
+   * No ads at all on this page: no banner under the header, no side rails.
+   * Set by LegalPage. Every other page, home and lists included, carries them.
+   */
+  noAds?: boolean;
 }
-const { locale, availableLocales, stickyAd = false, ...rest } = Astro.props;
+const { locale, availableLocales, stickyAd = false, noAds = false, ...rest } = Astro.props;
+const pageAds = planPageAds(resolveAdConfig(import.meta.env), { adFree: noAds });
 const currentPath = Astro.url.pathname;
 const shared = getUi(locale).shared as unknown as Record<string, any>;
 ---
@@ -52,7 +60,9 @@ const shared = getUi(locale).shared as unknown as Record<string, any>;
     {shared.skipToContent ?? 'Skip to content'}
   </a>
   <SiteHeader locale={locale} currentPath={currentPath} availableLocales={availableLocales} />
-  {stickyAd && <StickyBanner />}
+  {stickyAd && !noAds && <StickyBanner />}
+  {pageAds.topBanner && <TopBannerAd />}
+  {pageAds.sideRails && <SideRailAds />}
   <main id="main" class="mx-auto min-h-[calc(100vh-3.5rem)] max-w-7xl px-4 py-8">
     <slot />
   </main>

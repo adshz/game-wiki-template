@@ -11,17 +11,21 @@
  * not clash on Adsterra's global `atOptions`, and — with the sandbox on —
  * a creative cannot redirect the tab unless the visitor clicks it.
  *
- * Hard cap: MAX_AD_UNITS_PER_PAGE iframes per page view, whatever the markup
+ * One key may sit in several slots of a page (both side rails, the sidebar
+ * stack): each frame makes its own request, as a second page view would.
+ *
+ * Safety limit: MAX_AD_FRAMES iframes per page view, whatever the markup
  * contains.
  *
  * No fill: if a unit has drawn nothing NO_FILL_CHECK_MS after its frame
  * loaded (script blocked, host unreachable, nothing returned), the slot —
  * label included — turns invisible but keeps its space, so there is no
- * empty labelled box and still no layout shift. The sticky bar is removed
- * instead (it is fixed, so removing it moves nothing). It comes back if the
- * unit draws later.
+ * empty labelled box and still no layout shift. It comes back if the unit
+ * draws later.
  */
-import { MAX_AD_UNITS_PER_PAGE } from './ads';
+
+/** Upper bound on ad iframes per page view. The full layout uses 11. */
+export const MAX_AD_FRAMES = 12;
 
 /** Clicks may open a tab or navigate; nothing may navigate the page on its own. */
 export const AD_SANDBOX =
@@ -87,7 +91,7 @@ function mount(doc: Document, box: HTMLElement): boolean {
   if (data.sandbox !== 'off') frame.setAttribute('sandbox', AD_SANDBOX);
   frame.style.cssText = 'display:block;width:100%;height:100%;border:0;overflow:hidden';
   frame.srcdoc = html;
-  frame.addEventListener('load', () => watchFill(doc, box, frame), { once: true });
+  frame.addEventListener('load', () => watchFill(box, frame), { once: true });
   box.appendChild(frame);
   return true;
 }
@@ -106,16 +110,10 @@ function hasDrawn(frame: HTMLIFrameElement): boolean {
   }
 }
 
-function watchFill(doc: Document, box: HTMLElement, frame: HTMLIFrameElement): void {
+function watchFill(box: HTMLElement, frame: HTMLIFrameElement): void {
   const slot = box.closest<HTMLElement>('.aw-ad');
-  const sticky = box.closest<HTMLElement>('[data-aw-sticky]');
   const show = (on: boolean) => {
-    if (sticky) {
-      sticky.hidden = !on;
-      doc.documentElement.classList.toggle('aw-sticky-on', on);
-    } else if (slot) {
-      slot.style.visibility = on ? '' : 'hidden';
-    }
+    if (slot) slot.style.visibility = on ? '' : 'hidden';
   };
   setTimeout(() => {
     if (hasDrawn(frame)) return;
@@ -156,7 +154,7 @@ export function startAds(win: LoaderWindow): void {
         if (!entry.isIntersecting) continue;
         const box = entry.target as HTMLElement;
         observer.unobserve(box);
-        if (mounted >= MAX_AD_UNITS_PER_PAGE) {
+        if (mounted >= MAX_AD_FRAMES) {
           observer.disconnect();
           return;
         }
