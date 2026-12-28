@@ -8,12 +8,14 @@
  *     configured AdSense before the switch existed keep working.
  *   - An explicit value always wins (`none` + keys = no ads at all).
  *
- * Quality contract enforced here (both providers):
- *   - ads only on article pages with at least MIN_AD_PAGE_WORDS words, counted
- *     on the page as rendered (see ./ad-words), not on the MDX source alone
- *     (never on legal pages, the 404 page, lists or the home page);
- *   - at most MAX_AD_UNITS_PER_PAGE units per viewport;
+ * Where units go (the Adsterra layout; see docs/ads.md):
+ *   - every page except legal pages and the 404 page: a banner between the
+ *     header and the body, and side rails on very wide screens (planPageAds);
+ *   - article pages with at least MIN_AD_PAGE_WORDS words, counted on the page
+ *     as rendered (see ./ad-words): in-content units, a stack of units down
+ *     the sidebar column, and the end-of-article units (planArticleAds);
  *   - an empty or malformed key renders nothing.
+ * AdSense keeps its two article units (end of article, desktop sticky).
  *
  * Adsterra formats supported: Native Banner and standard Banner only. There
  * is deliberately no code path for Popunder, Smartlink / Direct Link,
@@ -21,23 +23,35 @@
  */
 
 export type AdProvider = 'none' | 'adsterra' | 'adsense';
-export type AdsterraFormat = 'native' | '300x250' | '728x90' | '320x50';
+export type AdsterraFormat =
+  'native' | '300x250' | '728x90' | '320x50' | '160x600' | '160x300' | '468x60';
 
 export const AD_PROVIDERS: readonly AdProvider[] = ['none', 'adsterra', 'adsense'];
-export const MAX_AD_UNITS_PER_PAGE = 3;
 export const MIN_AD_PAGE_WORDS = 300;
+/** In-content units an article can carry (the second one only on long pages). */
+export const MAX_IN_CONTENT_UNITS = 2;
+/** Units stacked down the article's sidebar column, at most (the page length decides how many stay). */
+export const SIDEBAR_STACK_MAX = 4;
+/** A sidebar column at least this wide (px) takes 300x250 units; a narrower one takes 160-wide units. */
+export const SIDEBAR_WIDE_PX = 300;
 
 export const ADSTERRA_ENV: Record<AdsterraFormat, string> = {
   native: 'PUBLIC_ADSTERRA_NATIVE',
   '300x250': 'PUBLIC_ADSTERRA_300x250',
   '728x90': 'PUBLIC_ADSTERRA_728x90',
   '320x50': 'PUBLIC_ADSTERRA_320x50',
+  '160x600': 'PUBLIC_ADSTERRA_160x600',
+  '160x300': 'PUBLIC_ADSTERRA_160x300',
+  '468x60': 'PUBLIC_ADSTERRA_468x60',
 };
 
 const BANNER_SIZES: Record<Exclude<AdsterraFormat, 'native'>, { width: number; height: number }> = {
   '300x250': { width: 300, height: 250 },
   '728x90': { width: 728, height: 90 },
   '320x50': { width: 320, height: 50 },
+  '160x600': { width: 160, height: 600 },
+  '160x300': { width: 160, height: 300 },
+  '468x60': { width: 468, height: 60 },
 };
 
 /** Reserved height of the Native Banner box (px). Tune per site after looking at real creatives. */
@@ -213,80 +227,104 @@ export function countHtmlWords(html: string, locale = 'en'): number {
   return countWords(text, locale);
 }
 
+export interface PageAdPlan {
+  /** Banner between the header and the page body: 728x90 from 768px up, 320x50 below. */
+  topBanner: boolean;
+  /** 160x600 fixed left and right of the content on very wide screens. */
+  sideRails: boolean;
+}
+
+/**
+ * Units every page carries, home, hub and list pages included. `adFree` pages
+ * (legal pages; the 404 page does not use the site layout at all) get none.
+ * Adsterra only: AdSense keeps to article pages.
+ */
+export function planPageAds(config: AdConfig, page: { adFree?: boolean } = {}): PageAdPlan {
+  if (page.adFree || config.provider !== 'adsterra') return { topBanner: false, sideRails: false };
+  const u = config.adsterra.units;
+  return { topBanner: !!(u['728x90'] || u['320x50']), sideRails: !!u['160x600'] };
+}
+
+/**
+ * Formats for a stack of units down a sidebar column, top to bottom. A column
+ * of SIDEBAR_WIDE_PX or more takes 300x250; a narrower one alternates 160x300
+ * and 160x600 (whichever have a key), the shorter one first because it shares
+ * the top of the column with the table of contents. One key may repeat: every
+ * unit runs in its own iframe (see ./ad-loader).
+ */
+export function sidebarStack(
+  config: AdConfig,
+  columnWidth: number,
+  max = SIDEBAR_STACK_MAX,
+): AdsterraFormat[] {
+  if (config.provider !== 'adsterra') return [];
+  const u = config.adsterra.units;
+  const narrow = (['160x300', '160x600'] as const).filter((f) => u[f]);
+  const pool: AdsterraFormat[] =
+    columnWidth >= SIDEBAR_WIDE_PX && u['300x250'] ? ['300x250'] : narrow;
+  if (pool.length === 0) return [];
+  return Array.from({ length: max }, (_, i) => pool[i % pool.length]);
+}
+
 export interface ArticleAdPlan {
-  /** Any unit at all on this page. */
+  /** Any article unit at all on this page (the page-level units are planPageAds). */
   enabled: boolean;
-  /** Mid-article unit (Adsterra 300x250). */
-  inContent: boolean;
+  /**
+   * In-content units this page may carry (Adsterra 300x250): the first after
+   * the opening section, the second only where at least a screen of content
+   * lies between the two. 0 = none.
+   */
+  inContent: number;
   /** Unit after the article body (Adsterra Native Banner / AdSense in-content slot). */
   endOfArticle: boolean;
-  /** Desktop-only sticky unit (Adsterra 728x90 / AdSense sticky slot). */
+  /** 468x60 at the very end of the article, tablets and desktop (Adsterra). */
+  articleEnd: boolean;
+  /** Formats stacked down the sidebar column, top to bottom (Adsterra). */
+  sidebar: AdsterraFormat[];
+  /** Desktop-only sticky strip under the header (AdSense sticky slot). */
   sticky: boolean;
-  /**
-   * The sticky unit is the fixed bar that waits for the first-screen cards to
-   * scroll away (Adsterra) — the page must render the `data-aw-first-screen-end` marker.
-   */
-  stickyWaitsForFirstScreen: boolean;
-  /** Mobile-only inline 320x50 near the end of the page (Adsterra). */
-  mobileBanner: boolean;
-  /** Units that can show on a desktop / mobile viewport — never above MAX_AD_UNITS_PER_PAGE. */
-  desktopUnits: string[];
-  mobileUnits: string[];
 }
 
 const NO_ADS: ArticleAdPlan = {
   enabled: false,
-  inContent: false,
+  inContent: 0,
   endOfArticle: false,
+  articleEnd: false,
+  sidebar: [],
   sticky: false,
-  stickyWaitsForFirstScreen: false,
-  mobileBanner: false,
-  desktopUnits: [],
-  mobileUnits: [],
 };
 
 /**
- * Decide which units an article page gets. Pages under MIN_AD_PAGE_WORDS get
- * none. Units are listed in priority order and cut at MAX_AD_UNITS_PER_PAGE
- * per viewport, so adding a placement later cannot push a page over the cap.
+ * Decide which units an article page gets in and around its body. Pages under
+ * MIN_AD_PAGE_WORDS get none of these (they still carry the page-level units).
+ * `sidebarWidth` is the width in px of the page's sidebar column.
  */
-export function planArticleAds(config: AdConfig, page: { words: number }): ArticleAdPlan {
+export function planArticleAds(
+  config: AdConfig,
+  page: { words: number; sidebarWidth?: number },
+): ArticleAdPlan {
   if (!adsEnabled(config) || page.words < MIN_AD_PAGE_WORDS) return NO_ADS;
 
-  let desktop: string[] = [];
-  let mobile: string[] = [];
   if (config.provider === 'adsterra') {
     const u = config.adsterra.units;
-    if (u['300x250']) {
-      desktop.push('inContent');
-      mobile.push('inContent');
-    }
-    if (u.native) {
-      desktop.push('endOfArticle');
-      mobile.push('endOfArticle');
-    }
-    if (u['728x90']) desktop.push('sticky');
-    if (u['320x50']) mobile.push('mobileBanner');
-  } else {
-    const s = config.adsense.slots;
-    if (s.incontent) {
-      desktop.push('endOfArticle');
-      mobile.push('endOfArticle');
-    }
-    if (s.sticky) desktop.push('sticky');
+    const plan: ArticleAdPlan = {
+      enabled: false,
+      inContent: u['300x250'] ? MAX_IN_CONTENT_UNITS : 0,
+      endOfArticle: !!u.native,
+      articleEnd: !!u['468x60'],
+      sidebar: sidebarStack(config, page.sidebarWidth ?? 0),
+      sticky: false,
+    };
+    plan.enabled =
+      plan.inContent > 0 || plan.endOfArticle || plan.articleEnd || plan.sidebar.length > 0;
+    return plan;
   }
-  desktop = desktop.slice(0, MAX_AD_UNITS_PER_PAGE);
-  mobile = mobile.slice(0, MAX_AD_UNITS_PER_PAGE);
-  const has = (name: string) => desktop.includes(name) || mobile.includes(name);
 
+  const s = config.adsense.slots;
   return {
-    enabled: desktop.length + mobile.length > 0,
-    inContent: has('inContent'),
-    endOfArticle: has('endOfArticle'),
-    sticky: has('sticky'),
-    stickyWaitsForFirstScreen: config.provider === 'adsterra' && has('sticky'),
-    mobileBanner: has('mobileBanner'),
-    desktopUnits: desktop,
-    mobileUnits: mobile,
+    ...NO_ADS,
+    enabled: !!(s.incontent || s.sticky),
+    endOfArticle: !!s.incontent,
+    sticky: !!s.sticky,
   };
 }

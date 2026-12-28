@@ -186,9 +186,12 @@ AnvilWiki 是纯静态站点（`dist/`），可以部署到任何静态托管：
 | `SITE_URL`                  | ✅   | 站点绝对 URL（含 `https://`，无尾斜杠），影响 sitemap/og:image/robots |
 | `PUBLIC_AD_PROVIDER`        | 可选 | 广告网络开关：`none` / `adsense` / `adsterra`（留空：有 AdSense client 则 `adsense`，否则 `none`）。详见 `docs/ads.md` |
 | `PUBLIC_ADSTERRA_NATIVE`    | 可选 | Adsterra Native Banner 代码片段中 `<script src>` 的完整脚本 URL（`https://<host>/<path>/<key>`） |
-| `PUBLIC_ADSTERRA_300x250`   | 可选 | Adsterra 300x250 Banner 的完整脚本 URL（文章中部）                |
-| `PUBLIC_ADSTERRA_728x90`    | 可选 | Adsterra 728x90 Banner 的完整脚本 URL（桌面端底部粘性条）         |
-| `PUBLIC_ADSTERRA_320x50`    | 可选 | Adsterra 320x50 Banner 的完整脚本 URL（移动端，页面靠后）         |
+| `PUBLIC_ADSTERRA_300x250`   | 可选 | Adsterra 300x250 Banner 的完整脚本 URL（文章内第一节之后，长文再加一个；首页侧栏） |
+| `PUBLIC_ADSTERRA_728x90`    | 可选 | Adsterra 728x90 Banner 的完整脚本 URL（导航栏与正文之间，768px 及以上，除法律页和 404 外的所有页面） |
+| `PUBLIC_ADSTERRA_320x50`    | 可选 | Adsterra 320x50 Banner 的完整脚本 URL（导航栏与正文之间，手机）   |
+| `PUBLIC_ADSTERRA_160x600`   | 可选 | Adsterra 160x600 Banner 的完整脚本 URL（宽屏左右侧边栏位；文章侧栏） |
+| `PUBLIC_ADSTERRA_160x300`   | 可选 | Adsterra 160x300 Banner 的完整脚本 URL（文章侧栏，目录上方）      |
+| `PUBLIC_ADSTERRA_468x60`    | 可选 | Adsterra 468x60 Banner 的完整脚本 URL（文章末尾，768px 及以上）   |
 | `PUBLIC_ADSTERRA_NATIVE_HEIGHT` | 可选 | Native Banner 预留高度 px，`移动,桌面`，默认 `420,260` |
 | `PUBLIC_ADSTERRA_SANDBOX`   | 可选 | 默认开启 iframe sandbox；仅排查不出广告时设 `off`      |
 | `PUBLIC_ADSENSE_CLIENT`      | 可选 | AdSense Publisher ID（`ca-pub-XXXXXXXXXXXXXXXX`）      |

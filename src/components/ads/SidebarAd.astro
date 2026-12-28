@@ -7,9 +7,10 @@
  *   - adsense  → PUBLIC_ADSENSE_CLIENT + PUBLIC_ADSENSE_SLOT_SIDEBAR
  *   - none, or the key is empty → nothing rendered
  *
- * Note: article pages use the compact sidebar (it shares the rail with the
- * table of contents), so this unit does not appear there — the article
- * already carries its three units (see planArticleAds in src/lib/ads.ts).
+ * Note: article pages use the compact sidebar (it shares the column with
+ * the table of contents), so this unit does not appear there. Their column
+ * carries its own stack of units instead (see ArticlePage and sidebarStack in
+ * src/lib/ads.ts).
  */
 import AdSenseSlot from './AdSenseSlot.astro';
 import AdsterraSlot from './AdsterraSlot.astro';

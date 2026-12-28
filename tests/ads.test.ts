@@ -9,17 +9,25 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  MAX_AD_UNITS_PER_PAGE,
+  MAX_IN_CONTENT_UNITS,
   MIN_AD_PAGE_WORDS,
+  SIDEBAR_STACK_MAX,
   adsEnabled,
   countHtmlWords,
   countWords,
   parseAdsterraValue,
   planArticleAds,
+  planPageAds,
   resolveAdConfig,
+  sidebarStack,
 } from '~/lib/ads';
-import { AD_SANDBOX, buildAdDocument } from '~/lib/ad-loader';
-import { rehypeAdAnchor, AD_ANCHOR_TAG } from '~/lib/rehype-ad-anchor';
+import { AD_SANDBOX, MAX_AD_FRAMES, buildAdDocument } from '~/lib/ad-loader';
+import {
+  rehypeAdAnchor,
+  AD_ANCHOR_TAG,
+  MIN_WORDS_AFTER,
+  SECOND_UNIT_GAP_WORDS,
+} from '~/lib/rehype-ad-anchor';
 
 const KEY = '0123456789abcdef0123456789abcdef';
 // Shaped like real dashboard snippets: host, a path prefix, key last. Hosts are made up.
@@ -30,6 +38,9 @@ const ADSTERRA_KEYS = {
   PUBLIC_ADSTERRA_300x250: BANNER_URL,
   PUBLIC_ADSTERRA_728x90: BANNER_URL,
   PUBLIC_ADSTERRA_320x50: BANNER_URL,
+  PUBLIC_ADSTERRA_160x600: BANNER_URL,
+  PUBLIC_ADSTERRA_160x300: BANNER_URL,
+  PUBLIC_ADSTERRA_468x60: BANNER_URL,
 };
 const ADSENSE_KEYS = {
   PUBLIC_ADSENSE_CLIENT: 'ca-pub-0000000000000000',
@@ -64,14 +75,16 @@ describe('provider switch', () => {
     const both = { ...ADSTERRA_KEYS, ...ADSENSE_KEYS };
     const before = resolveAdConfig({ PUBLIC_AD_PROVIDER: 'adsterra', ...both });
     const after = resolveAdConfig({ PUBLIC_AD_PROVIDER: 'adsense', ...both });
-    expect(Object.keys(before.adsterra.units)).toHaveLength(4);
+    expect(Object.keys(before.adsterra.units)).toHaveLength(7);
     expect(after.provider).toBe('adsense');
     expect(after.adsterra.units).toEqual({});
-    const plan = planArticleAds(after, LONG);
-    expect(plan.inContent).toBe(false);
-    expect(plan.mobileBanner).toBe(false);
+    const plan = planArticleAds(after, { ...LONG, sidebarWidth: 224 });
+    expect(plan.inContent).toBe(0);
+    expect(plan.articleEnd).toBe(false);
+    expect(plan.sidebar).toEqual([]);
     expect(plan.endOfArticle).toBe(true);
     expect(plan.sticky).toBe(true);
+    expect(planPageAds(after)).toEqual({ topBanner: false, sideRails: false });
   });
 
   it('adsterra with AdSense keys present never enables AdSense', () => {
@@ -108,6 +121,15 @@ describe('Adsterra keys', () => {
       width: 728,
       height: 90,
     });
+    expect(parseAdsterraValue(BANNER_URL, '160x600').unit).toMatchObject({
+      width: 160,
+      height: 600,
+    });
+    expect(parseAdsterraValue(BANNER_URL, '160x300').unit).toMatchObject({
+      width: 160,
+      height: 300,
+    });
+    expect(parseAdsterraValue(BANNER_URL, '468x60').unit).toMatchObject({ width: 468, height: 60 });
     expect(parseAdsterraValue(NATIVE_URL, 'native').unit).toEqual({
       format: 'native',
       kind: 'native',
@@ -167,21 +189,64 @@ describe('page policy', () => {
     expect(planArticleAds(adsterra, { words: MIN_AD_PAGE_WORDS }).enabled).toBe(true);
   });
 
-  it('maps positions: in-content 300x250, end native, sticky desktop, 320x50 mobile', () => {
-    const plan = planArticleAds(adsterra, LONG);
-    expect(plan.desktopUnits).toEqual(['inContent', 'endOfArticle', 'sticky']);
-    expect(plan.mobileUnits).toEqual(['inContent', 'endOfArticle', 'mobileBanner']);
+  it('every page but an ad-free one carries the top banner and the side rails', () => {
+    expect(planPageAds(adsterra)).toEqual({ topBanner: true, sideRails: true });
+    expect(planPageAds(adsterra, { adFree: true })).toEqual({ topBanner: false, sideRails: false });
+    expect(planPageAds(resolveAdConfig({ PUBLIC_AD_PROVIDER: 'none', ...ADSTERRA_KEYS }))).toEqual({
+      topBanner: false,
+      sideRails: false,
+    });
   });
 
-  it(`never plans more than ${MAX_AD_UNITS_PER_PAGE} units per viewport`, () => {
-    for (const env of [
-      { PUBLIC_AD_PROVIDER: 'adsterra', ...ADSTERRA_KEYS },
-      { PUBLIC_AD_PROVIDER: 'adsense', ...ADSENSE_KEYS },
-    ]) {
-      const plan = planArticleAds(resolveAdConfig(env), LONG);
-      expect(plan.desktopUnits.length).toBeLessThanOrEqual(MAX_AD_UNITS_PER_PAGE);
-      expect(plan.mobileUnits.length).toBeLessThanOrEqual(MAX_AD_UNITS_PER_PAGE);
-    }
+  it('top banner needs one of its two keys, rails need the 160x600 key', () => {
+    const phoneOnly = resolveAdConfig({
+      PUBLIC_AD_PROVIDER: 'adsterra',
+      PUBLIC_ADSTERRA_320x50: BANNER_URL,
+    });
+    expect(planPageAds(phoneOnly)).toEqual({ topBanner: true, sideRails: false });
+  });
+
+  it('a thin article still carries the page-level units, but none of its own', () => {
+    const thin = planArticleAds(adsterra, { words: MIN_AD_PAGE_WORDS - 1, sidebarWidth: 224 });
+    expect(thin).toMatchObject({ enabled: false, inContent: 0, sidebar: [] });
+    expect(planPageAds(adsterra).topBanner).toBe(true);
+  });
+
+  it('article units: two in-content at most, native and 468x60 at the end, a sidebar stack', () => {
+    const plan = planArticleAds(adsterra, { ...LONG, sidebarWidth: 224 });
+    expect(plan).toMatchObject({
+      enabled: true,
+      inContent: MAX_IN_CONTENT_UNITS,
+      endOfArticle: true,
+      articleEnd: true,
+      sticky: false,
+    });
+    expect(plan.sidebar).toEqual(['160x300', '160x600', '160x300', '160x600']);
+  });
+
+  it('sidebar stack: 300x250 in a column of 300px or more, 160-wide units in a narrower one', () => {
+    expect(sidebarStack(adsterra, 300)).toEqual(Array(SIDEBAR_STACK_MAX).fill('300x250'));
+    expect(sidebarStack(adsterra, 256)).toEqual(['160x300', '160x600', '160x300', '160x600']);
+    expect(sidebarStack(adsterra, 256, 2)).toEqual(['160x300', '160x600']);
+    const only600 = resolveAdConfig({
+      PUBLIC_AD_PROVIDER: 'adsterra',
+      PUBLIC_ADSTERRA_160x600: BANNER_URL,
+    });
+    expect(sidebarStack(only600, 224)).toEqual(Array(SIDEBAR_STACK_MAX).fill('160x600'));
+    // a wide column without the 300x250 key falls back to the narrow units
+    expect(sidebarStack(only600, 320)[0]).toBe('160x600');
+    const none = resolveAdConfig({
+      PUBLIC_AD_PROVIDER: 'adsterra',
+      PUBLIC_ADSTERRA_300x250: BANNER_URL,
+    });
+    expect(sidebarStack(none, 224)).toEqual([]);
+  });
+
+  it('the full layout fits under the loader limit', () => {
+    // top banner + 2 rails + sidebar stack + in-content + native + 468x60
+    const plan = planArticleAds(adsterra, { ...LONG, sidebarWidth: 224 });
+    const frames = 1 + 2 + plan.sidebar.length + plan.inContent + 2;
+    expect(frames).toBeLessThanOrEqual(MAX_AD_FRAMES);
   });
 
   it('a missing key drops only its own unit', () => {
@@ -189,13 +254,15 @@ describe('page policy', () => {
       PUBLIC_AD_PROVIDER: 'adsterra',
       PUBLIC_ADSTERRA_300x250: BANNER_URL,
     });
-    const plan = planArticleAds(c, LONG);
+    const plan = planArticleAds(c, { ...LONG, sidebarWidth: 224 });
     expect(plan).toMatchObject({
-      inContent: true,
+      inContent: MAX_IN_CONTENT_UNITS,
       endOfArticle: false,
+      articleEnd: false,
+      sidebar: [],
       sticky: false,
-      mobileBanner: false,
     });
+    expect(planPageAds(c)).toEqual({ topBanner: false, sideRails: false });
   });
 
   it('counts words: strips MDX syntax, halves CJK characters', () => {
@@ -270,33 +337,74 @@ describe('ad iframe document', () => {
   });
 });
 
-describe('mid-article anchor', () => {
-  const h2 = () => ({ type: 'element', tagName: 'h2', children: [] });
-  const p = () => ({ type: 'element', tagName: 'p', children: [] });
-  const run = (children: Array<{ type: string; tagName: string; children: never[] }>) => {
+describe('in-content anchors', () => {
+  type Node = {
+    type: string;
+    tagName?: string;
+    value?: string;
+    properties?: Record<string, unknown>;
+    children?: Node[];
+  };
+  const h2 = (): Node => ({
+    type: 'element',
+    tagName: 'h2',
+    children: [{ type: 'text', value: 'Heading' }],
+  });
+  const p = (wordCount = 10): Node => ({
+    type: 'element',
+    tagName: 'p',
+    children: [{ type: 'text', value: Array(wordCount).fill('word').join(' ') }],
+  });
+  const run = (children: Node[]) => {
     const tree = { type: 'root', children: [...children] };
     rehypeAdAnchor()(tree);
-    return tree.children.map((n) => n.tagName);
+    return tree.children.map((n) =>
+      n.tagName === AD_ANCHOR_TAG ? `${AD_ANCHOR_TAG}:${n.properties?.n}` : n.tagName,
+    );
   };
+  const A1 = `${AD_ANCHOR_TAG}:1`;
+  const A2 = `${AD_ANCHOR_TAG}:2`;
 
-  it('goes before a middle H2, never before the first', () => {
-    expect(run([p(), h2(), p(), h2(), p(), h2(), p(), h2(), p()])).toEqual([
+  it('first unit goes right after the opening section: before the second H2, never the first', () => {
+    expect(run([p(), h2(), p(), h2(), p(), h2(), p()])).toEqual([
       'p',
       'h2',
       'p',
-      'h2',
-      'p',
-      AD_ANCHOR_TAG,
+      A1,
       'h2',
       'p',
       'h2',
       'p',
     ]);
-    expect(run([h2(), p(), h2(), p()])).toEqual(['h2', 'p', AD_ANCHOR_TAG, 'h2', 'p']);
+    expect(run([h2(), p(), h2(), p()])).toEqual(['h2', 'p', A1, 'h2', 'p']);
   });
 
   it('articles with fewer than two H2s get no anchor', () => {
-    expect(run([p(), h2(), p()])).toEqual(['p', 'h2', 'p']);
+    expect(run([p(), h2(), p(SECOND_UNIT_GAP_WORDS * 3)])).toEqual(['p', 'h2', 'p']);
+  });
+
+  it('long page: a second unit, at least a screen of text after the first', () => {
+    const long = SECOND_UNIT_GAP_WORDS;
+    // sections of 170 words: the gap is reached at the third heading after the first unit
+    const out = run([h2(), p(), h2(), p(170), h2(), p(170), h2(), p(170), h2(), p(long)]);
+    expect(out).toEqual(['h2', 'p', A1, 'h2', 'p', 'h2', 'p', 'h2', 'p', A2, 'h2', 'p']);
+  });
+
+  it('no second unit when the next heading is too close, or too near the end', () => {
+    expect(run([h2(), p(), h2(), p(SECOND_UNIT_GAP_WORDS - 50), h2(), p(500)])).not.toContain(A2);
+    expect(
+      run([h2(), p(), h2(), p(SECOND_UNIT_GAP_WORDS), h2(), p(MIN_WORDS_AFTER - 20)]),
+    ).not.toContain(A2);
+  });
+
+  it('counts two CJK characters as one word', () => {
+    const ja = (chars: number): Node => ({
+      type: 'element',
+      tagName: 'p',
+      children: [{ type: 'text', value: 'あ'.repeat(chars) }],
+    });
+    expect(run([h2(), ja(20), h2(), ja(SECOND_UNIT_GAP_WORDS * 2), h2(), ja(600)])).toContain(A2);
+    expect(run([h2(), ja(20), h2(), ja(SECOND_UNIT_GAP_WORDS), h2(), ja(600)])).not.toContain(A2);
   });
 });
 
@@ -311,6 +419,8 @@ describe('forbidden formats stay out of the code base', () => {
     'src/components/ads/EndOfArticleAd.astro',
     'src/components/ads/SidebarAd.astro',
     'src/components/ads/StickyBanner.astro',
+    'src/components/ads/TopBannerAd.astro',
+    'src/components/ads/SideRailAds.astro',
   ];
   const banned =
     /pop-?under|smart-?link|direct-?link|interstitial|social-?bar|anti-?ad-?block|adblock/i;

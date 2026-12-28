@@ -8,9 +8,11 @@
  *
  * Part 1 — builds the site three times into a temp folder and reads the HTML:
  *   none      (every key set, provider none) → no ad markup, no consent banner
- *   adsterra  → slots with label + reserved size on articles; none on legal
- *               pages, 404, lists, home or thin articles; at most 3 units per
- *               viewport; Privacy page and cookie banner name Adsterra
+ *   adsterra  → the banner under the header and the side rails on every page
+ *               (home and lists included) except legal pages and the 404 page;
+ *               on articles of 300+ words also in-content units, the sidebar
+ *               stack and the end-of-article units, each with label + reserved
+ *               size; Privacy page and cookie banner name Adsterra
  *   both ad providers → a page built from components (short MDX source,
  *               300+ rendered words) still gets its slots
  *   adsense   (Adsterra keys still set) → AdSense units; zero Adsterra
@@ -19,11 +21,15 @@
  * Part 2 — opens the adsterra build in headless Chrome:
  *   no consent / declined → no request to any ad host (or any other outside
  *                           host except video thumbnails), no visible slot
- *   accepted              → nothing loads until a slot is near the viewport;
- *                           then at most 3 sandboxed iframes, each exactly
- *                           the reserved size
- *   returning visitor     → layout shift (CLS) is 0 on desktop and mobile;
- *                           a unit that does not fill turns invisible
+ *   accepted              → only units near the viewport load (lazy), each in
+ *                           a sandboxed iframe exactly the reserved size
+ *   layout                → banner sits between header and body; rails show
+ *                           only on a wide screen and never over the content;
+ *                           the sidebar stack never makes a page longer; two
+ *                           in-content units are at least a screen apart
+ *   returning visitor     → layout shift (CLS) is 0 on desktop and mobile, on
+ *                           an article and on the home page; a unit that does
+ *                           not fill turns invisible
  *
  * Chrome: set CHROME_PATH, or have Google Chrome / Chromium installed.
  * Without one, part 2 is skipped locally and FAILS in CI.
@@ -49,6 +55,9 @@ const ADSTERRA_KEYS = {
   PUBLIC_ADSTERRA_300x250: `https://ads-banner.invalid/22/${KEY}`,
   PUBLIC_ADSTERRA_728x90: `https://ads-banner.invalid/22/${KEY}`,
   PUBLIC_ADSTERRA_320x50: `https://ads-banner.invalid/22/${KEY}`,
+  PUBLIC_ADSTERRA_160x600: `https://ads-banner.invalid/22/${KEY}`,
+  PUBLIC_ADSTERRA_160x300: `https://ads-banner.invalid/22/${KEY}`,
+  PUBLIC_ADSTERRA_468x60: `https://ads-banner.invalid/22/${KEY}`,
 };
 const AD_HOSTS = new Set(Object.values(ADSTERRA_KEYS).map((u) => new URL(u).hostname));
 /** Outside hosts the demo content itself uses (YouTube thumbnails of the Video component). */
@@ -84,17 +93,24 @@ function check(ok: boolean, what: string, detail = '') {
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'check-ads-'));
 
-// Fixture: an article whose MDX source is far under 300 words but whose
-// RENDERED page is well over it, because its content comes from a component
-// (the shape of a data-table page on a real wiki). It must get ad slots — the
-// 300-word rule measures the page, not the source. The two files exist only
-// while this script runs and are removed again on every kind of exit.
+// Fixtures. They exist only while this script runs and are removed again on
+// every kind of exit.
+//   1. A page built from a component: its MDX source is far under 300 words and
+//      has no heading of its own, but the RENDERED page is long and its headings
+//      come from the component (the shape of a data-table page on a real wiki).
+//      It must get ad slots (the 300-word rule measures the page, not the
+//      source), and its in-content units are placed in the browser.
+//   2. A long plain article: five sections of prose, enough for the build to
+//      place a second in-content unit.
 const FIXTURE_COMPONENT = path.join(ROOT, 'src/components/mdx/AdsCheckFixtureWords.astro');
 const FIXTURE_ARTICLE = path.join(ROOT, 'src/content/wiki/en/guides/ads-check-rendered-words.mdx');
+const FIXTURE_LONG = path.join(ROOT, 'src/content/wiki/en/guides/ads-check-long-article.mdx');
 const COMPONENT_ARTICLE = 'guides/ads-check-rendered-words/index.html';
+const LONG_FIXTURE_ARTICLE = 'guides/ads-check-long-article/index.html';
 function removeFixture() {
   fs.rmSync(FIXTURE_COMPONENT, { force: true });
   fs.rmSync(FIXTURE_ARTICLE, { force: true });
+  fs.rmSync(FIXTURE_LONG, { force: true });
 }
 process.on('exit', removeFixture);
 process.on('SIGINT', () => process.exit(130));
@@ -103,8 +119,10 @@ fs.writeFileSync(
   FIXTURE_COMPONENT,
   `---
 // Written by scripts/check-ads.ts for the length of one run. Safe to delete.
+const { heading } = Astro.props;
 const rows = Array.from({ length: 80 }, (_, i) => i + 1);
 ---
+<h2>{heading}</h2>
 <table>
   {rows.map((n) => (<tr><td>Fixture row {n}</td><td>one in five hundred</td></tr>))}
 </table>
@@ -125,13 +143,33 @@ import Words from '~/components/mdx/AdsCheckFixtureWords.astro';
 
 Short source text.
 
-## First table
+<Words heading="First table" />
 
-<Words />
+<Words heading="Second table" />
 
-## Second table
+<Words heading="Third table" />
 
-<Words />
+<Words heading="Fourth table" />
+`,
+);
+const PROSE = Array.from(
+  { length: 26 },
+  () => 'Plain fixture words that fill one line of text.',
+).join(' '); // 26 x 9 = 234 words
+fs.writeFileSync(
+  FIXTURE_LONG,
+  `---
+title: 'Ads check fixture: long article'
+description: 'Temporary page written by scripts/check-ads.ts: five sections of plain prose. Safe to delete.'
+category: 'guides'
+date: 2026-08-06
+noindex: true
+tags: ['guide']
+---
+
+Opening line.
+
+${[1, 2, 3, 4, 5, 6].map((n) => `## Section ${n}\n\n${PROSE}\n\n${PROSE}`).join('\n\n')}
 `,
 );
 
@@ -165,14 +203,17 @@ const ADSTERRA_TRACE = new RegExp(
     'aw-ad\\b',
     'data-aw-',
     'aw-ads-on',
-    'aw-sticky-on',
+    'aw-rail',
+    'aw-side-track',
     'aw-ad-anchor',
     'atOptions',
   ].join('|'),
   'i',
 );
 const ADSENSE_TRACE = /adsbygoogle|googlesyndication/i;
-const SLOT_RE = /data-aw-ad="([a-z-]+)"/g;
+const SLOT_RE = /data-aw-ad="([a-z0-9-]+)"/g;
+const slotsOf = (html: string) => [...html.matchAll(SLOT_RE)].map((m) => m[1]);
+const PAGE_SLOTS = ['top-banner', 'top-banner-mobile', 'rail-left', 'rail-right'];
 const LEGAL = ['about', 'privacy-policy', 'terms-of-service', 'copyright', 'contact'];
 const LONG_ARTICLE = 'bosses/emberfang/index.html';
 const THIN_ARTICLE = 'codes/all-codes/index.html'; // demo codes page: under 300 words
@@ -209,51 +250,110 @@ const noneDir = build('none', { PUBLIC_AD_PROVIDER: 'none' });
 const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
 {
   const article = read(adsterraDir, LONG_ARTICLE);
-  const slots = [...article.matchAll(SLOT_RE)].map((m) => m[1]).sort();
+  const slots = slotsOf(article);
+  const expected = [
+    ...PAGE_SLOTS,
+    'in-content',
+    'end-of-article',
+    'article-end',
+    'sidebar',
+    'sidebar-2',
+    'sidebar-3',
+    'sidebar-4',
+  ];
   check(
-    slots.join() === 'end-of-article,in-content,mobile-banner,sticky',
-    'adsterra: long article has in-content, end-of-article, sticky and mobile-banner slots',
+    expected.every((s) => slots.includes(s)),
+    'adsterra: long article has the top banner, rails, in-content, end-of-article, 468x60 and the sidebar stack',
     slots.join(),
   );
-  // Per viewport: sticky is desktop-only, mobile-banner is mobile-only.
-  const desktop = slots.filter((s) => s !== 'mobile-banner').length;
-  const mobile = slots.filter((s) => s !== 'sticky').length;
+  {
+    const headerEnd = article.indexOf('</header>');
+    const desktopBanner = article.indexOf('data-aw-ad="top-banner"');
+    const phoneBanner = article.indexOf('data-aw-ad="top-banner-mobile"');
+    const main = article.indexOf('<main');
+    check(
+      headerEnd > 0 &&
+        headerEnd < desktopBanner &&
+        desktopBanner < phoneBanner &&
+        phoneBanner < main,
+      'adsterra: top banner sits between the header and the page body',
+    );
+  }
   check(
-    desktop <= 3 && mobile <= 3,
-    'adsterra: at most 3 units per viewport',
-    `${desktop}/${mobile}`,
+    /class="[^"]*hidden py-2 md:block[^"]*" data-aw-ad="top-banner" data-aw-ad-format="728x90"/.test(
+      article,
+    ) &&
+      /class="[^"]*py-2 md:hidden[^"]*" data-aw-ad="top-banner-mobile" data-aw-ad-format="320x50"/.test(
+        article,
+      ),
+    'adsterra: top banner is 728x90 from 768px up and 320x50 below',
   );
   check(
-    /data-aw-ad="mobile-banner"/.test(article) && /aw-ad not-prose[^"]*md:hidden/.test(article),
-    'adsterra: 320x50 is mobile-only',
+    /class="aw-rail aw-rail-l">\s*<div[^>]*data-aw-ad="rail-left" data-aw-ad-format="160x600"/.test(
+      article,
+    ) &&
+      /\.aw-rail,\.aw-side-track\{display:none\}/.test(article) &&
+      /@media \(min-width:1680px\) and \(min-height:740px\)\{\s*html\.aw-ads-on \.aw-rail\{display:block;position:fixed/.test(
+        article,
+      ),
+    'adsterra: side rails are 160x600, hidden unless the screen is wide and tall enough',
+  );
+  const formatOf = (pos: string) =>
+    article.match(new RegExp(`data-aw-ad="${pos}" data-aw-ad-format="([^"]+)"`))?.[1];
+  check(
+    ['sidebar', 'sidebar-2', 'sidebar-3', 'sidebar-4'].map(formatOf).join() ===
+      '160x300,160x600,160x300,160x600',
+    'adsterra: sidebar stack alternates 160x300 and 160x600 (column under 300px)',
   );
   check(
-    /class="hidden md:block">\s*<div id="sticky-banner"[^>]*hidden/.test(article),
-    'adsterra: sticky is desktop-only and starts hidden',
+    /data-aw-side-first[\s\S]*?class="sticky top-20[^"]*"[\s\S]*?data-aw-ad="sidebar"/.test(
+      article,
+    ) && (article.match(/class="aw-side-track[^"]*" style="flex:1 1 \d+px"/g) ?? []).length === 3,
+    'adsterra: first sidebar unit is in the sticky block, the others each in a track of their own',
+  );
+  check(
+    formatOf('article-end') === '468x60' &&
+      /class="[^"]*hidden md:block[^"]*" data-aw-ad="article-end"/.test(article),
+    'adsterra: 468x60 at the end of the article, not on phones',
+  );
+  check(
+    formatOf('in-content') === '300x250' &&
+      !/md:block[^"]*" data-aw-ad="in-content"/.test(article) &&
+      !/md:hidden[^"]*" data-aw-ad="in-content"/.test(article),
+    'adsterra: in-content unit is 300x250 on every screen size',
   );
 
   const boxes = [
     ...article.matchAll(/<div class="[^"]*" style="([^"]*)" data-aw-ad-box[^>]*>/g),
   ].map((m) => m[1]);
   check(
-    boxes.length === 4 &&
-      boxes.includes('width:300px;height:250px') &&
-      boxes.includes('width:728px;height:90px') &&
-      boxes.includes('width:320px;height:50px') &&
+    boxes.length === slots.length &&
+      [
+        'width:300px;height:250px',
+        'width:728px;height:90px',
+        'width:320px;height:50px',
+        'width:160px;height:600px',
+        'width:160px;height:300px',
+        'width:468px;height:60px',
+      ].every((size) => boxes.includes(size)) &&
       boxes.some((s) => /--aw-ad-h:\d+px;--aw-ad-h-md:\d+px/.test(s)) &&
       /\.aw-ad-native\{height:var\(--aw-ad-h\)\}/.test(article),
     'adsterra: every slot reserves its size in the HTML',
     boxes.join(' | '),
   );
-  const srcs = [...article.matchAll(/data-src="([^"]*)"/g)].map((m) => m[1]).sort();
+  const srcs = new Set([...article.matchAll(/data-src="([^"]*)"/g)].map((m) => m[1]));
   check(
-    srcs.join() === Object.values(ADSTERRA_KEYS).sort().join() &&
-      (article.match(new RegExp(`data-key="${KEY}"`, 'g')) ?? []).length === 4,
+    [...srcs].sort().join() === [...new Set(Object.values(ADSTERRA_KEYS))].sort().join() &&
+      (article.match(new RegExp(`data-key="${KEY}"`, 'g')) ?? []).length === slots.length,
     'adsterra: each slot carries its script URL unchanged, key taken from the last path segment',
-    srcs.join(' '),
+    [...srcs].join(' '),
   );
   const labels = (article.match(/>Advertisement<\/span>/g) ?? []).length;
-  check(labels === 4, 'adsterra: every slot carries the "Advertisement" label', String(labels));
+  check(
+    labels === slots.length,
+    'adsterra: every slot carries the "Advertisement" label',
+    `${labels}/${slots.length}`,
+  );
   check(
     /html:not\(\.aw-ads-on\) \.aw-ad\{display:none!important\}/.test(article),
     'adsterra: slots are hidden until consent',
@@ -264,15 +364,33 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
     'adsterra: no external script tag and no iframe in the static HTML',
   );
 
-  // Order on the page: quick answer card → … → in-content → end of article.
+  // Order on the page: quick answer card → first section → in-content → end of article.
+  // The in-content unit placed at build time comes before the late-placement wrappers.
   const quick = article.indexOf('data-summary-text');
   const firstH2 = article.indexOf('<h2');
+  const secondH2 = article.indexOf('<h2', firstH2 + 1);
   const inContent = article.indexOf('data-aw-ad="in-content"');
+  const late = article.indexOf('data-aw-incontent-late');
   const end = article.indexOf('data-aw-ad="end-of-article"');
   check(
-    quick > 0 && quick < firstH2 && firstH2 < inContent && inContent < end,
-    'adsterra: in-flow slots sit below the quick answer and the first section',
+    quick > 0 &&
+      quick < firstH2 &&
+      firstH2 < inContent &&
+      inContent < secondH2 &&
+      inContent < late &&
+      late < end,
+    'adsterra: first in-content unit sits right after the opening section, below the quick answer',
   );
+  const longFixture = read(adsterraDir, LONG_FIXTURE_ARTICLE);
+  {
+    const body = longFixture.slice(0, longFixture.indexOf('data-aw-incontent-late'));
+    const one = body.indexOf('data-aw-ad="in-content"');
+    const two = body.indexOf('data-aw-ad="in-content-2"');
+    check(
+      one > 0 && two > one && (body.slice(one, two).match(/<h2/g) ?? []).length >= 2,
+      'adsterra: a long article gets a second in-content unit, sections apart from the first',
+    );
+  }
 
   const legalWithSlots = [...LEGAL, ...LEGAL.map((l) => `ja/${l}`)].filter((l) =>
     /data-aw-ad=/.test(read(adsterraDir, `${l}/index.html`)),
@@ -283,23 +401,38 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
     legalWithSlots.join(', '),
   );
   check(!/data-aw-ad=/.test(read(adsterraDir, '404.html')), 'adsterra: 404 page has no slots');
-  check(!/data-aw-ad=/.test(read(adsterraDir, 'index.html')), 'adsterra: home page has no slots');
+  const home = slotsOf(read(adsterraDir, 'index.html'));
   check(
-    !/data-aw-ad=/.test(read(adsterraDir, 'bosses/index.html')),
-    'adsterra: list page has no slots',
+    home.join() === [...PAGE_SLOTS, 'home-sidebar'].join(),
+    'adsterra: home page has the top banner, the rails and the sidebar unit',
+    home.join(),
   );
-  check(
-    !/data-aw-ad=/.test(read(adsterraDir, THIN_ARTICLE)),
-    'adsterra: article under ~300 words has no slots',
-  );
+  for (const [name, file] of [
+    ['list page', 'bosses/index.html'],
+    ['tag page', 'tags/index.html'],
+    ['FAQ page', 'faq/index.html'],
+    ['article under ~300 words', THIN_ARTICLE],
+  ]) {
+    const got = slotsOf(read(adsterraDir, file));
+    check(
+      got.join() === PAGE_SLOTS.join(),
+      `adsterra: ${name} has the top banner and the rails, and no article units`,
+      got.join(),
+    );
+  }
   const componentPage = read(adsterraDir, COMPONENT_ARTICLE);
-  const componentSlots = [...componentPage.matchAll(/data-aw-ad="([a-z-]+)"/g)].map((m) => m[1]);
+  const componentSlots = slotsOf(componentPage);
   check(
-    ['in-content', 'end-of-article', 'sticky', 'mobile-banner'].every((s) =>
-      componentSlots.includes(s),
+    [...PAGE_SLOTS, 'in-content', 'in-content-2', 'end-of-article', 'article-end', 'sidebar'].every(
+      (s) => componentSlots.includes(s),
     ),
     'adsterra: component-built article (short source, 300+ rendered words) gets its slots',
     componentSlots.join(',') || 'no slots',
+  );
+  check(
+    componentPage.indexOf('data-aw-ad="in-content"') >
+      componentPage.indexOf('data-aw-incontent-late'),
+    'adsterra: component-built article has no build-time in-content unit (placed in the browser)',
   );
 
   const privacy = read(adsterraDir, 'privacy-policy/index.html');
@@ -447,6 +580,9 @@ async function open(
   // header's right-hand cluster can repaint once during the first ~50ms of
   // parsing. It happens with ads OFF too (measured on the `none` build), so
   // it is not an ad effect and would only make this check flaky.
+  // tsx (esbuild) wraps named functions in a `__name(...)` helper; functions sent
+  // to the page with evaluate() need it to exist there.
+  await page.evaluateOnNewDocument('window.__name = (fn) => fn;');
   await page.evaluateOnNewDocument(() => {
     (window as unknown as { __cls: number }).__cls = 0;
     new PerformanceObserver((list) => {
@@ -483,10 +619,9 @@ async function scrollThrough(page: Page) {
 const snapshot = (page: Page) =>
   page.evaluate(() => {
     const frames = Array.from(document.querySelectorAll('[data-aw-ad-box] iframe'));
+    const shown = (el: Element) => el.getClientRects().length > 0;
     return {
-      visibleSlots: Array.from(document.querySelectorAll('.aw-ad')).filter(
-        (el) => el.getClientRects().length > 0,
-      ).length,
+      visibleSlots: Array.from(document.querySelectorAll('.aw-ad')).filter(shown).length,
       loaded: frames
         .map((f) => f.closest('[data-aw-ad]')?.getAttribute('data-aw-ad') ?? '?')
         .sort(),
@@ -502,10 +637,50 @@ const snapshot = (page: Page) =>
       banner:
         !!document.getElementById('cookie-consent') &&
         !document.getElementById('cookie-consent')!.hidden,
-      stickyShown:
-        !!document.getElementById('sticky-banner') &&
-        !document.getElementById('sticky-banner')!.hidden,
       cls: (window as unknown as { __cls: number }).__cls,
+    };
+  });
+
+/** Where the units sit, in page coordinates. Read after a full scroll, back at the top. */
+const layout = (page: Page) =>
+  page.evaluate(() => {
+    const rect = (el: Element | null) => {
+      if (!el || el.getClientRects().length === 0) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        top: Math.round(r.top + window.scrollY),
+        bottom: Math.round(r.bottom + window.scrollY),
+        left: Math.round(r.left),
+        right: Math.round(r.right),
+      };
+    };
+    const slot = (name: string) => rect(document.querySelector(`[data-aw-ad="${name}"]`));
+    const body = document.querySelector('[data-pagefind-body]');
+    const article = document.querySelector('article');
+    const column = article?.nextElementSibling ?? null;
+    const sidebar = Array.from(document.querySelectorAll('[data-aw-ad^="sidebar"]'))
+      .map((el) => rect(el))
+      .filter((r): r is NonNullable<typeof r> => !!r);
+    return {
+      screen: window.innerHeight,
+      header: rect(document.querySelector('header')),
+      main: rect(document.getElementById('main')),
+      content: rect(document.querySelector('#main > *')),
+      top: slot('top-banner') ?? slot('top-banner-mobile'),
+      railLeft: slot('rail-left'),
+      railRight: slot('rail-right'),
+      inContent: slot('in-content'),
+      inContent2: slot('in-content-2'),
+      inContentCount: document.querySelectorAll('[data-aw-ad^="in-content"]').length,
+      lateLeft: document.querySelectorAll('[data-aw-incontent-late]:empty').length,
+      h2Before: Array.from(body?.querySelectorAll('h2') ?? []).filter((h) => {
+        const first = document.querySelector('[data-aw-ad="in-content"]');
+        return !!first && !!(h.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }).length,
+      article: rect(article),
+      column: rect(column),
+      sidebar,
+      pageHeight: document.documentElement.scrollHeight,
     };
   });
 
@@ -518,27 +693,48 @@ async function browserChecks(chrome: string) {
     args: ['--no-sandbox'],
   });
   const ARTICLE = `${origin}/bosses/emberfang`;
+  const HOME = `${origin}/`;
+  const COMPONENT = `${origin}/guides/ads-check-rendered-words`;
+  const LONG = `${origin}/guides/ads-check-long-article`;
   const DESKTOP = { width: 1280, height: 900 };
+  const WIDE = { width: 1760, height: 1000 };
   const PHONE = { width: 390, height: 844 };
 
+  /** A storage-isolated page whose visitor already accepted the cookie banner. */
+  const returning = async (viewport: { width: number; height: number }, mobile = false) => {
+    const s = await open(browser, viewport, mobile);
+    await s.page.goto(`${origin}/privacy-policy`, { waitUntil: 'networkidle0' });
+    await s.page.evaluate(() => localStorage.setItem('aw-cookie-consent', 'accepted'));
+    return s;
+  };
+  const visit = async (s: Session, url: string) => {
+    await s.page.goto(url, { waitUntil: 'networkidle0' });
+    await scrollThrough(s.page);
+    await s.page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await sleep(300);
+  };
+
   try {
-    console.log('\n▶ browser: first visit, no choice made (desktop)');
-    {
+    for (const [name, url] of [
+      ['article', ARTICLE],
+      ['home', HOME],
+    ] as const) {
+      console.log(`\n▶ browser: first visit, no choice made (desktop, ${name})`);
       const s = await open(browser, DESKTOP);
-      await s.page.goto(ARTICLE, { waitUntil: 'networkidle0' });
+      await s.page.goto(url, { waitUntil: 'networkidle0' });
       await scrollThrough(s.page);
       const snap = await snapshot(s.page);
       check(
         s.external.length === 0,
-        'no consent: no request to any outside host',
+        `no consent, ${name}: no request to any outside host`,
         s.external.join(', '),
       );
       check(
         snap.allFrames === 0 && snap.visibleSlots === 0,
-        'no consent: no iframe, no visible ad box',
+        `no consent, ${name}: no iframe, no visible ad box`,
         JSON.stringify(snap),
       );
-      check(snap.banner, 'no consent: cookie banner is showing');
+      check(snap.banner, `no consent, ${name}: cookie banner is showing`);
       await s.close();
     }
 
@@ -567,27 +763,41 @@ async function browserChecks(chrome: string) {
     {
       const s = await open(browser, DESKTOP);
       await s.page.goto(ARTICLE, { waitUntil: 'networkidle0' });
+      check(s.external.length === 0, 'before Accept: no request to any outside host');
       await s.page.click('[data-consent-accept]');
       await sleep(500);
       let snap = await snapshot(s.page);
+      const far = ['end-of-article', 'article-end', 'sidebar-2', 'sidebar-3', 'sidebar-4'];
       check(
-        s.external.length === 0 && snap.loaded.length === 0 && !snap.stickyShown,
-        'accepted, still at the top: nothing loaded yet (lazy), sticky not shown on the first screen',
-        JSON.stringify({ external: s.external, loaded: snap.loaded, sticky: snap.stickyShown }),
+        snap.loaded.includes('top-banner') && far.every((n) => !snap.loaded.includes(n)),
+        'accepted, still at the top: the banner under the header loads, units further down wait (lazy)',
+        snap.loaded.join(),
       );
       await scrollThrough(s.page);
       snap = await snapshot(s.page);
       check(
-        snap.loaded.join() === 'end-of-article,in-content,sticky',
-        'accepted: desktop loads in-content, end-of-article and sticky (3 units)',
+        ['top-banner', 'in-content', 'end-of-article', 'article-end', 'sidebar'].every((n) =>
+          snap.loaded.includes(n),
+        ),
+        'accepted: desktop loads the top banner, in-content, end-of-article, 468x60 and the sidebar',
         snap.loaded.join(),
       );
-      check(snap.allFrames <= 3, 'accepted: never more than 3 ad iframes', String(snap.allFrames));
+      check(
+        !snap.loaded.some((n) => n.startsWith('rail-') || n === 'top-banner-mobile'),
+        'accepted: at 1280px no side rail and no phone banner loads',
+        snap.loaded.join(),
+      );
+      check(
+        snap.allFrames <= 12,
+        'accepted: ad iframes stay under the loader limit',
+        String(snap.allFrames),
+      );
       check(snap.sandboxed, 'accepted: every ad iframe is sandboxed');
       check(
         snap.sizes.every((x) => x.split('=')[0] === x.split('=')[1]) &&
-          snap.sizes.includes('300x250=300x250') &&
-          snap.sizes.includes('728x90=728x90'),
+          ['300x250=300x250', '728x90=728x90', '160x300=160x300', '468x60=468x60'].every((x) =>
+            snap.sizes.includes(x),
+          ),
         'accepted: each iframe is exactly the reserved box',
         snap.sizes.join(' '),
       );
@@ -598,21 +808,134 @@ async function browserChecks(chrome: string) {
         'accepted: outside requests go to the hosts in the configured script URLs, and nowhere else',
         [...new Set(s.external)].join(', '),
       );
+      await s.close();
+    }
+
+    console.log('\n▶ browser: layout, article (desktop 1280)');
+    {
+      const s = await returning(DESKTOP);
+      await visit(s, ARTICLE);
+      const l = await layout(s.page);
       check(
-        snap.stickyShown,
-        'accepted: sticky bar appears after scrolling past the first-screen cards',
+        !!l.top &&
+          !!l.header &&
+          !!l.main &&
+          l.top.top >= l.header.bottom &&
+          l.top.bottom <= l.main.top,
+        'top banner sits between the header and the page body',
+        JSON.stringify({ header: l.header, top: l.top, main: l.main }),
+      );
+      check(!l.railLeft && !l.railRight, 'rails are hidden at 1280px');
+      check(
+        !!l.article && !!l.column && l.column.bottom <= l.article.bottom + 1,
+        'sidebar stack does not make the page longer than the article',
+        JSON.stringify({ article: l.article, column: l.column }),
+      );
+      check(
+        l.sidebar.length >= 1 &&
+          l.sidebar.every((r, i) => i === 0 || r.top >= l.sidebar[i - 1].bottom) &&
+          l.sidebar.every((r) => !!l.column && r.bottom <= l.column.bottom + 1),
+        'sidebar units stack down the column without overlapping',
+        JSON.stringify(l.sidebar),
+      );
+      check(
+        l.inContentCount === 1 && !!l.inContent && l.h2Before === 1,
+        'one in-content unit on this article, after the opening section; late slots removed',
+        JSON.stringify({ count: l.inContentCount, h2Before: l.h2Before }),
       );
       await s.close();
     }
 
-    for (const [name, viewport, mobile, expected] of [
-      ['desktop', DESKTOP, false, 'end-of-article,in-content,sticky'],
-      ['mobile', PHONE, true, 'end-of-article,in-content,mobile-banner'],
+    console.log('\n▶ browser: layout, side rails (desktop 1760)');
+    {
+      const s = await returning(WIDE);
+      await visit(s, ARTICLE);
+      const l = await layout(s.page);
+      const snap = await snapshot(s.page);
+      check(
+        snap.loaded.includes('rail-left') && snap.loaded.includes('rail-right'),
+        'wide screen: both rails load (one 160x600 key, two frames)',
+        snap.loaded.join(),
+      );
+      check(
+        !!l.railLeft &&
+          !!l.railRight &&
+          !!l.main &&
+          l.railLeft.right <= l.main.left &&
+          l.railRight.left >= l.main.right,
+        'wide screen: rails sit outside the content column, never over it',
+        JSON.stringify({ left: l.railLeft, main: l.main, right: l.railRight }),
+      );
+      check(
+        !!l.railLeft && l.railLeft.left >= 0 && !!l.railRight && l.railRight.right <= WIDE.width,
+        'wide screen: rails are fully on screen',
+      );
+      await s.close();
+    }
+
+    for (const [name, viewport, mobile] of [
+      ['desktop', DESKTOP, false],
+      ['mobile', PHONE, true],
+    ] as const) {
+      console.log(`\n▶ browser: in-content units, ${name}`);
+      const s = await returning(viewport, mobile);
+      await visit(s, COMPONENT);
+      let l = await layout(s.page);
+      check(
+        l.inContentCount === 2 && l.h2Before === 1,
+        `${name}, component page: first in-content unit placed after the opening section`,
+        JSON.stringify({ count: l.inContentCount, h2Before: l.h2Before }),
+      );
+      check(
+        !!l.inContent && !!l.inContent2 && l.inContent2.top - l.inContent.bottom >= l.screen,
+        `${name}, component page: second in-content unit at least a screen below the first`,
+        JSON.stringify({ first: l.inContent, second: l.inContent2, screen: l.screen }),
+      );
+      check(
+        (await snapshot(s.page)).cls === 0,
+        `${name}, component page: placing the units in the browser shifts nothing (CLS 0)`,
+      );
+      if (!mobile) {
+        check(
+          !!l.article &&
+            !!l.column &&
+            l.column.bottom <= l.article.bottom + 1 &&
+            l.sidebar.length >= 2,
+          'desktop, component page: a long page keeps more of the sidebar stack, still no longer than the article',
+          JSON.stringify({ units: l.sidebar.length, article: l.article, column: l.column }),
+        );
+      }
+      await visit(s, LONG);
+      l = await layout(s.page);
+      check(
+        l.inContentCount === 2 &&
+          !!l.inContent &&
+          !!l.inContent2 &&
+          l.inContent2.top - l.inContent.bottom >= l.screen,
+        `${name}, long article: the two build-time in-content units are at least a screen apart`,
+        JSON.stringify({ first: l.inContent, second: l.inContent2, screen: l.screen }),
+      );
+      await s.close();
+    }
+
+    for (const [name, viewport, mobile, expected, absent] of [
+      [
+        'desktop',
+        DESKTOP,
+        false,
+        ['top-banner', 'in-content', 'end-of-article', 'article-end', 'sidebar'],
+        ['top-banner-mobile', 'rail-left', 'rail-right'],
+      ],
+      [
+        'mobile',
+        PHONE,
+        true,
+        ['top-banner-mobile', 'in-content', 'end-of-article'],
+        ['top-banner', 'article-end', 'sidebar', 'rail-left', 'rail-right'],
+      ],
     ] as const) {
       console.log(`\n▶ browser: returning visitor who accepted (${name})`);
-      const s = await open(browser, viewport, mobile);
-      await s.page.goto(`${origin}/privacy-policy`, { waitUntil: 'networkidle0' });
-      await s.page.evaluate(() => localStorage.setItem('aw-cookie-consent', 'accepted'));
+      const s = await returning(viewport, mobile);
       await s.page.reload({ waitUntil: 'networkidle0' });
       await scrollThrough(s.page);
       const legal = await snapshot(s.page);
@@ -622,6 +945,13 @@ async function browserChecks(chrome: string) {
         JSON.stringify({ frames: legal.allFrames, external: s.external }),
       );
 
+      await s.page.goto(`${origin}/this-page-does-not-exist`, { waitUntil: 'networkidle0' });
+      const missing = await snapshot(s.page);
+      check(
+        missing.allFrames === 0 && missing.visibleSlots === 0,
+        `${name}: a missing page shows no ad`,
+      );
+
       await s.page.goto(ARTICLE, { waitUntil: 'networkidle0' });
       const first = await snapshot(s.page);
       check(!first.banner, `${name}: no cookie banner for a returning visitor`);
@@ -629,8 +959,12 @@ async function browserChecks(chrome: string) {
       await s.page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       await sleep(300);
       const snap = await snapshot(s.page);
-      check(snap.loaded.join() === expected, `${name}: loads ${expected}`, snap.loaded.join());
-      check(snap.allFrames <= 3, `${name}: never more than 3 ad iframes`, String(snap.allFrames));
+      check(
+        expected.every((n) => snap.loaded.includes(n)) &&
+          absent.every((n) => !snap.loaded.includes(n)),
+        `${name}: loads ${expected.join(', ')}`,
+        snap.loaded.join(),
+      );
       check(
         snap.cls === 0,
         `${name}: layout shift (CLS) is 0 through load and a full scroll`,
@@ -651,6 +985,25 @@ async function browserChecks(chrome: string) {
         `${name}: units that do not fill turn invisible without moving the page`,
         JSON.stringify(after),
       );
+
+      await visit(s, HOME);
+      const home = await snapshot(s.page);
+      const homeLayout = await layout(s.page);
+      check(
+        home.loaded.includes(mobile ? 'top-banner-mobile' : 'top-banner') &&
+          home.loaded.includes('home-sidebar'),
+        `${name}: home page loads the top banner and its sidebar unit`,
+        home.loaded.join(),
+      );
+      check(
+        !!homeLayout.top &&
+          !!homeLayout.header &&
+          !!homeLayout.main &&
+          homeLayout.top.top >= homeLayout.header.bottom &&
+          homeLayout.top.bottom <= homeLayout.main.top,
+        `${name}: home page banner sits between the header and the body`,
+      );
+      check(home.cls === 0, `${name}: home page layout shift (CLS) is 0`, String(home.cls));
       await s.close();
     }
   } finally {

@@ -4,6 +4,8 @@ The brief fixed the goals (provider switch, Adsterra slot, four keys, the placem
 
 How to use the feature: `docs/ads.md`.
 
+**The placement decisions of the first version (6, 9, 11 to 14) were replaced on 28 Dec 2026.** See "Layout of 28 Dec 2026" near the end.
+
 ## Provider switch
 
 **1. With `PUBLIC_AD_PROVIDER` empty, a site that has `PUBLIC_ADSENSE_CLIENT` set runs AdSense; otherwise no ads.**
@@ -163,7 +165,7 @@ How to use the feature: `docs/ads.md`.
 
 ## Tests
 
-**31. Two layers.** `tests/ads.test.ts` (Vitest) covers the rules: provider switch, key parsing, word minimum, 3-unit cap, the mid-article marker, and a scan that fails if a forbidden format name appears in the ad code. `pnpm check-ads` builds the site as `none`, `adsterra` and `adsense` with dummy keys and reads the real HTML, then drives headless Chrome.
+**31. Two layers.** `tests/ads.test.ts` (Vitest) covers the rules: provider switch, key parsing, word minimum, which units a page gets, the in-content markers, and a scan that fails if a forbidden format name appears in the ad code. `pnpm check-ads` builds the site as `none`, `adsterra` and `adsense` with dummy keys and reads the real HTML, then drives headless Chrome.
 
 - Other options: unit tests with a simulated DOM only.
 - Why: "no request to Adsterra before consent" is a claim about the network, so it is tested where requests actually happen. The browser check blocks and records every request that leaves localhost: no ad network is contacted, and the test does not depend on one.
@@ -176,10 +178,66 @@ How to use the feature: `docs/ads.md`.
 
 ## Names
 
-**35.** `PUBLIC_AD_PROVIDER` and the four `PUBLIC_ADSTERRA_*` keys as the brief gave them, plus two optional ones: `PUBLIC_ADSTERRA_NATIVE_HEIGHT` and `PUBLIC_ADSTERRA_SANDBOX`. Page classes and attributes use the template's `aw-` prefix (`aw-ad`, `data-aw-ad`). Slot names in the HTML: `in-content`, `end-of-article`, `sticky`, `mobile-banner`, `sidebar`.
+**35.** `PUBLIC_AD_PROVIDER` and the `PUBLIC_ADSTERRA_*` keys as the briefs gave them (`NATIVE`, `300x250`, `728x90`, `320x50`, and since 28 Dec `160x600`, `160x300`, `468x60`), plus two optional ones: `PUBLIC_ADSTERRA_NATIVE_HEIGHT` and `PUBLIC_ADSTERRA_SANDBOX`. Page classes and attributes use the template's `aw-` prefix (`aw-ad`, `data-aw-ad`). Slot names in the HTML: `top-banner`, `top-banner-mobile`, `rail-left`, `rail-right`, `in-content`, `in-content-2`, `sidebar`, `sidebar-2` to `sidebar-4`, `end-of-article`, `article-end`, `home-sidebar`.
+
+## Layout of 28 Dec 2026 (King David's order)
+
+King David looked at eldforge.app, found ads on one inner page only, and ordered: ads on the home page too, sidebars filled with ads, an ad between the nav header and the body. This section records what was built for that. It **replaces decisions 6, 9, 11, 12, 13 and 14** above (article-only ads, the middle-heading position, the bottom sticky bar, the end-of-page phone banner, the 3-unit cap, the unused sidebar unit); they stay as the record of the first version. The layout was first applied by hand on eldforge.app, poe2class.com and tapsimulatorreborn.app and then built here from what shipped there. The table of units is in `docs/ads.md`.
+
+**36. Home, hub and list pages carry ads; only legal pages and the 404 page are ad-free.** `LocaleLayout` renders the page-level units on every page unless it is passed `noAds`, which `LegalPage` does. The 404 page does not use `LocaleLayout`.
+
+- Why a prop on the layout and not a list of paths: a ported site's legal pages already use `LegalPage`, so nothing has to be kept in step.
+
+**37. The 300-word minimum now applies only to the units inside an article** (in-content, sidebar stack, end of article). A thin article still carries the banner under the header and the rails, like any list page.
+
+- Other options: drop the minimum completely.
+- Why: a 300x250 in the middle of a 200-word page would be most of the page. The order was to fill the header gap and the sidebars, which the page-level units do on every page.
+
+**38. Top banner: 728x90 from 768px, 320x50 below, in the page flow between header and body, on phones too.** It replaces the bottom sticky bar and the end-of-page phone banner, and with them the old rule that no ad sits above the quick answer.
+
+- Why in the flow and not fixed: it reserves its height (banner + label + padding, 126px on desktop, 86px on phones), so a returning visitor gets the space from first paint; it scrolls away with the page instead of covering a phone screen for the whole visit.
+- No close button: it is not fixed, so there is nothing to dismiss.
+
+**39. One key may sit in several slots of a page.** The order asked to check this, and to vary sizes if a key cannot repeat.
+
+- What was checked: each unit runs in its own iframe document, so the `atOptions` global of one banner cannot overwrite another's, and each frame makes its own request, as a second page view would. On eldforge.app (28 Dec 2026, one page view, desktop 1760px wide) the two rails share one 160x600 key and both drew a creative. Adsterra's help pages say nothing for or against.
+- **Not verified:** that Adsterra counts and pays both impressions, and that three or four frames of one key on a page all fill over time. Compare impressions per size with page views in the Adsterra statistics after a week.
+- Sizes are still varied where there is a choice: the sidebar stack alternates 160x300 and 160x600.
+
+**40. Side rails: 160x600, fixed, only from 1680px wide and 740px tall.** 1680px = the 80rem content column + 2 x (160px unit + 24px gap + 16px margin). Below that the rails are `display: none`; they are never scaled or overlaid.
+
+- Other options: show from 1536px with a narrower gap; sticky inside the page flow.
+- Why: the order was "never cover content". The height condition is there because a 600px unit under the header needs 716px. As shipped on the three sites, plus the height condition.
+
+**41. Sidebar stack: the first unit (160x300) sits above the table of contents inside the same sticky block; up to three more (160x600, 160x300, 160x600) follow, each in a track of its own where it sticks while that part of the page scrolls by.** A script run while the page is parsed drops the tracks the article is too short for.
+
+- Other options: one unit above the contents and nothing more (what the three sites had first); a fixed number of units by word count; make the column 300px wide for 300x250 units.
+- Why tracks: "the first one sticky, then more below as far as the page is long". A sticky unit that kept following the reader would cover the units below it; a track gives every unit its own stretch of the page.
+- Why a script and not a word count: page height depends on tables and images, not on words. The script compares real heights, so the stack can never add blank space under an article.
+- Why not a wider column: the article column would lose 44 to 76px on every page for all visitors. The policy still supports it: pass a column width of 300 or more and the stack uses 300x250.
+- Cost: once ads are on, the table of contents stays sticky for the first track only (two shares of the column to one for each ad track), not for the whole article. Without ads, or with no 160-wide key, the column is exactly what it was.
+
+**42. First in-content unit goes before the second H2 (right after the opening section), not before a middle H2.**
+
+- Why: the order says "after the first section". It is still never above the first section.
+
+**43. Second in-content unit: only when 500 or more words of body text lie between the two, and 120 or more follow.** Decided at build time from the article's text.
+
+- Why 500: about 1,400px of plain prose at the article's type size on a desktop, more on a phone and more again for tables and lists. That is over one screen on anything up to a 1440px-tall window. `pnpm check-ads` measures the real distance at 1280x900 and 390x844 and fails under one screen.
+
+**44. Pages built from data components get their in-content units from a script.** Their headings are inside components, so the build-time markers find nothing. Two slots are rendered after the body and an inline script moves them while the page is being parsed: the first before the second heading, the second before the next heading at least one screen further down (measured in pixels, so exact on every device), or removes it.
+
+- Other options: render the article to a string at build time and insert the slots there.
+- Why: inserting into a rendered string would bypass Astro's handling of the scripts and styles of the components inside the article. The script runs before first paint, the slots have their size reserved, and the browser check measures CLS 0 on such a page. This is what shipped on the three sites, extended to the second unit.
+
+**45. 468x60 at the very end of the article (768px and wider); a 300x250 under the home page's "popular" column.** The 468x60 placement is the one shipped on the three sites. The home column is a third of the page (300px or more), so by the order's own rule it takes the 300x250.
+
+**46. No fixed cap; the loader stops at 12 frames per page view.** The full layout on a long article on a very wide screen is 11 (1 top banner, 2 rails, 4 sidebar, 2 in-content, Native, 468x60). The limit is a safety net against a markup mistake, not a policy.
+
+**47. AdSense is unchanged.** It keeps its two article units. The order was about the Adsterra layout, and AdSense has its own placement rules to respect before a site applies.
 
 ## Left out on purpose
 
 - No Popunder, Smartlink / Direct Link, Interstitial, Social Bar or anti-adblock code, and no setting that could add one.
-- No ad refresh, no second ad on scroll, no sticky ad on phones.
+- No ad refresh, no unit fixed to a phone screen.
 - No change to the "not directed at children under 13" line on the Privacy page. With Roblox audiences that line deserves a separate look before ads go live.

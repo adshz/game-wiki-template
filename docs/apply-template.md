@@ -19,7 +19,7 @@
 | 所有 UI 文案（首页、导航、页脚） | [src/locales/en.json](#5-ui文案) |
 | favicon / Hero 图 / PWA | [public/](#6-静态资源) |
 | 文章内容 | [src/content/wiki/](#7-mdx-文章) |
-| 广告 key | Cloudflare 环境变量 `PUBLIC_ADSENSE_*`（参考 [Google AdSense](https://adsense.google.com/)） |
+| 广告 key | 环境变量 `PUBLIC_AD_PROVIDER` + `PUBLIC_ADSTERRA_*` 或 `PUBLIC_ADSENSE_*`，见 [广告布局](#8-广告布局) |
 
 > 想自动化基础配置？运行 `pnpm apply-template`，它会交互式引导你完成 site.ts / navigation.ts / globals.css / routing.ts / locales 的修改。
 
@@ -241,6 +241,32 @@ tags: ["boss", "guide"]
 
 ---
 
+## 8. 广告布局
+
+广告布局已经内置在模板里，新站和迁移过来的站**不需要自己摆广告位**，只要填 key。详细说明见 [ads.md](./ads.md)。
+
+设置 `PUBLIC_AD_PROVIDER=adsterra` 并填入各尺寸的完整脚本 URL 后，自动得到：
+
+| 位置 | 尺寸 | 环境变量 |
+|---|---|---|
+| 导航栏和正文之间（除法律页、404 外的所有页面，包括首页和列表页） | 桌面 728x90，手机 320x50 | `PUBLIC_ADSTERRA_728x90`、`PUBLIC_ADSTERRA_320x50` |
+| 宽屏（1680px 以上）正文左右两侧的固定栏位，屏幕不够宽时隐藏 | 160x600 | `PUBLIC_ADSTERRA_160x600` |
+| 文章侧栏（目录那一列）从上到下排满，第一个随目录吸顶 | 160x300、160x600 交替 | `PUBLIC_ADSTERRA_160x300`、`PUBLIC_ADSTERRA_160x600` |
+| 文章第一节之后（数据组件生成的页面和手机也有），长文再加一个，两个之间至少隔一屏 | 300x250 | `PUBLIC_ADSTERRA_300x250` |
+| 首页侧栏 | 300x250 | `PUBLIC_ADSTERRA_300x250` |
+| 文章末尾 | 468x60；Native Banner | `PUBLIC_ADSTERRA_468x60`、`PUBLIC_ADSTERRA_NATIVE` |
+
+注意：
+
+- 每个尺寸在 Adsterra 后台为每个站建**一个**单元即可，同一个 key 可以在一页上出现多次。
+- 哪个 key 留空，对应的广告位就不渲染。`PUBLIC_AD_PROVIDER=none`（或留空）时页面上没有任何广告代码。
+- **面向低龄玩家的站（如 Roblox 类）`PUBLIC_ADSTERRA_NATIVE` 留空**；不要加 Popunder、Smartlink、Social Bar。
+- 法律页用 `LegalPage` 布局就自动没有广告；自己写的页面如果不该有广告，给 `LocaleLayout` 传 `noAds`。
+- 改了正文最大宽度（默认 `max-w-7xl`）或文章侧栏宽度（默认 224–256px）的站，按 [ads.md](./ads.md) 的"Things to know"同步调整侧边栏位和侧栏尺寸。
+- 改完跑 `pnpm check-ads`。
+
+---
+
 ## 上线检查清单
 
 ```
@@ -253,6 +279,7 @@ tags: ["boss", "guide"]
 □ hero 图是真实图片（非占位）
 □ 所有 MDX frontmatter 通过 Zod schema（pnpm build 不报错）
 □ sitemap URL 全部返回 200（pnpm check-sitemap）
+□ 广告：`PUBLIC_AD_PROVIDER` 和各尺寸 key 已配（或确认留空），低龄站 `PUBLIC_ADSTERRA_NATIVE` 留空，`pnpm check-ads` 通过
 □ SITE_URL 环境变量已配（含 https:// 协议，改 wrangler.toml 或 dashboard —— 注意 wrangler.toml 存在时会接管 dashboard，见 [deployment.md](./deployment.md)）
 ```
 

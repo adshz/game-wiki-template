@@ -263,18 +263,25 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
       Adsterra slots: hidden until consent (a visitor who declines never sees
       an empty ad box). A returning visitor who already accepted gets the
       class before first paint, so the reserved boxes are in the first layout
-      (CLS 0). While the fixed sticky bar shows (desktop only) the back-to-top
-      button moves up by transform and the page end is padded — neither moves
-      visible content.
+      (CLS 0).
+      Side rails: fixed just outside the content column (--aw-content-w, the
+      layout's max-w-7xl), only on screens wide and tall enough to hold a
+      160x600 clear of the content. 1680px = 80rem + 2 x (160 + 24 gap + 16).
+      Sidebar stack: the extra tracks of the article's sidebar column exist
+      only while ads are on; each takes an equal share of the column and its
+      unit sticks while the track scrolls by.
     */}
     {adsterraOn && (
       <style is:inline>
         html:not(.aw-ads-on) .aw-ad{display:none!important}
         .aw-ad-native{height:var(--aw-ad-h)}
         @media (min-width:768px){.aw-ad-native{height:var(--aw-ad-h-md)}}
-        @media (min-width:768px){
-          html.aw-ads-on.aw-sticky-on #back-to-top{transform:translateY(-8.25rem)}
-          html.aw-ads-on.aw-sticky-on body{padding-bottom:8.5rem}
+        .aw-rail,.aw-side-track{display:none}
+        html.aw-ads-on .aw-side-track{display:block}
+        @media (min-width:1680px) and (min-height:740px){
+          html.aw-ads-on .aw-rail{display:block;position:fixed;top:6rem;z-index:20}
+          .aw-rail-l{left:calc(50% - var(--aw-content-w,80rem)/2 - 184px)}
+          .aw-rail-r{right:calc(50% - var(--aw-content-w,80rem)/2 - 184px)}
         }
       </style>
       <script is:inline>

@@ -1,10 +1,11 @@
 ---
 /**
- * InContentAd — the mid-article unit.
+ * InContentAd — a unit inside the article body.
  *
- * ArticlePage maps the `<aw-ad-anchor>` element (inserted before a middle H2
- * by src/lib/rehype-ad-anchor.ts) to this component, so the slot is part of
- * the static article HTML with its size reserved.
+ * ArticlePage maps the `<aw-ad-anchor>` elements (left between sections by
+ * src/lib/rehype-ad-anchor.ts: after the opening section, and once more on
+ * long pages) to this component, so each slot is part of the static article
+ * HTML with its size reserved. Shown on phones too.
  *
  *   - adsterra → 300x250 banner (PUBLIC_ADSTERRA_300x250)
  *   - adsense  → nothing here; the AdSense in-content slot keeps its place
@@ -12,6 +13,16 @@
  *   - none     → nothing
  */
 import AdsterraSlot from './AdsterraSlot.astro';
+
+interface Props {
+  /** 1 = after the opening section, 2 = the second unit of a long page. */
+  n?: string | number;
+}
+const second = String(Astro.props.n ?? '1') === '2';
 ---
 
-<AdsterraSlot format="300x250" position="in-content" class="my-8" />
+<AdsterraSlot
+  format="300x250"
+  position={second ? 'in-content-2' : 'in-content'}
+  class="my-8"
+/>

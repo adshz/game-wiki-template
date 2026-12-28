@@ -1,30 +1,22 @@
 ---
 /**
- * StickyBanner — the sticky banner, DESKTOP ONLY.
+ * StickyBanner — the AdSense sticky strip under the header, DESKTOP ONLY.
  *
  * Mobile is intentionally excluded (`hidden md:block`): a strip stuck to a
- * phone screen permanently eats part of the first screen — the exact
- * bounce-driver UX research flags on ad-heavy wikis. Game wiki traffic is
- * overwhelmingly mobile, and the first screen decides the SEO bounce.
+ * phone screen permanently eats part of the first screen.
  *
  * Rendered by LocaleLayout only on pages that pass the ad policy
- * (`ads` prop — article pages with enough words; never legal pages).
+ * (`stickyAd` prop — article pages with enough words; never legal pages).
  *
  *   - adsense  → in-flow sticky strip under the header
- *                (PUBLIC_ADSENSE_CLIENT + PUBLIC_ADSENSE_SLOT_STICKY).
- *   - adsterra → 728x90 banner (PUBLIC_ADSTERRA_728x90) in a fixed bar at
- *                the bottom of the window. It stays hidden until the reader
- *                has scrolled past the first-screen cards (quick answer /
- *                codes / boss card — the `data-aw-first-screen-end` marker),
- *                so no ad sits above them on the first screen. Fixed
- *                positioning = it never moves page content (CLS 0).
+ *                (PUBLIC_ADSENSE_CLIENT + PUBLIC_ADSENSE_SLOT_STICKY), with a
+ *                dismiss button (remembered in localStorage).
+ *   - adsterra → nothing here. Its 728x90 / 320x50 is the banner between the
+ *                header and the body on every page (TopBannerAd).
  *   - none, or the key is empty → nothing rendered.
- *
- * Both variants have a dismiss button (remembered in localStorage).
  */
 import { Icon } from 'astro-icon/components';
 import AdSenseSlot from './AdSenseSlot.astro';
-import AdsterraSlot from './AdsterraSlot.astro';
 import { resolveAdConfig } from '~/lib/ads';
 import { getUi } from '~/i18n/ui';
 import { isLocale } from '~/i18n/routing';
@@ -32,7 +24,6 @@ import { isLocale } from '~/i18n/routing';
 const config = resolveAdConfig(import.meta.env);
 const showAdsense =
   config.provider === 'adsense' && !!config.adsense.client && !!config.adsense.slots.sticky;
-const showAdsterra = config.provider === 'adsterra' && !!config.adsterra.units['728x90'];
 
 const current = Astro.currentLocale;
 const sharedStrings =
@@ -58,31 +49,6 @@ const closeAd = sharedStrings.closeAd ?? 'Close ad';
         >
           <Icon name="lucide:x" class="h-3 w-3" />
         </button>
-      </div>
-    </div>
-  )
-}
-
-{
-  showAdsterra && (
-    <div class="hidden md:block">
-      <div
-        id="sticky-banner"
-        data-aw-sticky
-        hidden
-        class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 py-2 backdrop-blur"
-      >
-        <div class="relative mx-auto w-fit px-8">
-          <AdsterraSlot format="728x90" position="sticky" />
-          <button
-            id="dismiss-sticky"
-            type="button"
-            aria-label={closeAd}
-            class="absolute right-0 top-0 rounded-full border bg-background p-1 text-muted-foreground transition hover:bg-muted"
-          >
-            <Icon name="lucide:x" class="h-3 w-3" />
-          </button>
-        </div>
       </div>
     </div>
   )
@@ -115,65 +81,6 @@ const closeAd = sharedStrings.closeAd ?? 'Close ad';
           }
           banner.remove();
         });
-      })();
-    </script>
-  )
-}
-
-{
-  showAdsterra && (
-    <script is:inline>
-      (() => {
-        const banner = document.getElementById('sticky-banner');
-        const btn = document.getElementById('dismiss-sticky');
-        if (!banner || !btn) return;
-        const root = document.documentElement;
-        let dismissed = false;
-        try {
-          dismissed = localStorage.getItem('sticky-dismissed') === '1';
-        } catch {
-          /* storage unavailable */
-        }
-        if (dismissed) {
-          banner.remove();
-          return;
-        }
-        btn.addEventListener('click', () => {
-          try {
-            localStorage.setItem('sticky-dismissed', '1');
-          } catch {
-            /* storage unavailable */
-          }
-          banner.remove();
-          root.classList.remove('aw-sticky-on');
-        });
-
-        // Reveal once the first-screen cards have scrolled out of view (or
-        // after one screen of scrolling when a page has no marker).
-        const reveal = () => {
-          if (!banner.isConnected) return;
-          banner.hidden = false;
-          root.classList.add('aw-sticky-on');
-        };
-        const marker = document.querySelector('[data-aw-first-screen-end]');
-        if (marker && 'IntersectionObserver' in window) {
-          const io = new IntersectionObserver((entries) => {
-            for (const entry of entries) {
-              if (!entry.isIntersecting && entry.boundingClientRect.bottom < 0) {
-                io.disconnect();
-                reveal();
-              }
-            }
-          });
-          io.observe(marker);
-        } else {
-          const onScroll = () => {
-            if (window.scrollY < window.innerHeight) return;
-            window.removeEventListener('scroll', onScroll);
-            reveal();
-          };
-          window.addEventListener('scroll', onScroll, { passive: true });
-        }
       })();
     </script>
   )

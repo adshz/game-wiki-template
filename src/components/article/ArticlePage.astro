@@ -94,7 +94,9 @@ const readMinutes = CJK_LOCALES.includes(servedLocale)
   ? Math.max(1, Math.ceil(bodyText.replace(/\s+/g, '').length / 400))
   : Math.max(1, Math.ceil(bodyText.trim().split(/\s+/).filter(Boolean).length / 200));
 
-// Ad plan for this page: none under ~300 words, at most 3 units per viewport.
+// Ad plan for the article's own units (in-content, sidebar stack, end of
+// article): none under ~300 words. The banner under the header and the side
+// rails come from LocaleLayout on every page.
 // Words = body plus the structured data the page renders (summary, codes).
 const adWords =
   countWords(bodyText, servedLocale) +
@@ -110,9 +112,20 @@ const adPageWords =
   adConfig.provider === 'none'
     ? adWords
     : Math.max(adWords, await countRenderedWords(Content, servedLocale));
-const adPlan = planArticleAds(adConfig, { words: adPageWords });
-// The mid-article marker (rehype-ad-anchor) becomes the slot, or nothing.
-const contentComponents = { [AD_ANCHOR_TAG]: adPlan.inContent ? InContentAd : AdAnchorNone };
+// Width of the sidebar column below (w-56 = 224px, 256px from xl): under 300px,
+// so its stack uses the 160-wide units. Keep in step with the column's classes.
+const SIDEBAR_COLUMN_PX = 224;
+const adPlan = planArticleAds(adConfig, { words: adPageWords, sidebarWidth: SIDEBAR_COLUMN_PX });
+// The in-content markers (rehype-ad-anchor) become slots, or nothing.
+const contentComponents = { [AD_ANCHOR_TAG]: adPlan.inContent > 0 ? InContentAd : AdAnchorNone };
+// Sidebar stack: the first unit shares the sticky block with the table of
+// contents; each further unit gets a track of its own (unit + label + room to scroll).
+const [sidebarFirst, ...sidebarMore] = adPlan.sidebar;
+const sidebarTracks = sidebarMore.map((format, i) => ({
+  format,
+  position: `sidebar-${i + 2}`,
+  room: Number(format.split('x')[1]) + 400,
+}));
 
 // Prev/next within the same category (newest-first list → newer = idx-1).
 const categoryEntries = await getEntriesByCategory(category, locale);
@@ -311,10 +324,6 @@ const jsonLd = [
       />
     )}
 
-    {/* End of the first-screen cards: the sticky ad waits until this has
-        scrolled out of view, so no ad sits above the quick answer / codes card. */}
-    {adPlan.stickyWaitsForFirstScreen && <div data-aw-first-screen-end aria-hidden="true"></div>}
-
     {/* Mobile TOC (collapsible) — desktop TOC is sticky in the sidebar area */}
     <div class="mt-6 lg:hidden">
       <TableOfContents headings={headings} heading={shared.onThisPage} />
@@ -326,6 +335,51 @@ const jsonLd = [
       data-pagefind-body
     >
       <Content components={contentComponents} />
+      {/* In-content units for pages built from data components. Their headings sit
+          inside the components, so the build-time markers found no place. The two
+          slots are rendered here, after the body, and the inline script moves them
+          while the page is still being parsed (before first paint): the first
+          before the second heading, the second before the next heading that leaves
+          at least one screen of content in between. Both are dropped when the
+          build-time markers already placed a unit. */}
+      {adPlan.inContent > 0 && (
+        <div data-aw-incontent-late="1">
+          <AdsterraSlot format="300x250" position="in-content" class="my-8" />
+        </div>
+      )}
+      {adPlan.inContent > 1 && (
+        <div data-aw-incontent-late="2">
+          <AdsterraSlot format="300x250" position="in-content-2" class="my-8" />
+        </div>
+      )}
+      {adPlan.inContent > 0 && (
+        <script is:inline>
+          (() => {
+            const body = document.currentScript.parentElement;
+            const late = Array.from(body.querySelectorAll('[data-aw-incontent-late]'));
+            const [first, second] = late;
+            if (!first) return;
+            const inLate = (el) => late.some((l) => l.contains(el));
+            const placed = Array.from(body.querySelectorAll('[data-aw-ad^="in-content"]')).some(
+              (el) => !inLate(el),
+            );
+            if (placed) return void late.forEach((l) => l.remove());
+            const h2 = Array.from(body.querySelectorAll('h2')).filter((h) => !inLate(h));
+            // Fewer than two headings: one unit, left where it is (end of the body).
+            if (h2.length < 2) return void second?.remove();
+            h2[1].before(first);
+            if (!second) return;
+            const from = first.getBoundingClientRect().bottom;
+            const end = second.getBoundingClientRect().top;
+            const screen = window.innerHeight;
+            const next = h2
+              .slice(2)
+              .find((h) => h.getBoundingClientRect().top - from >= screen && end - h.getBoundingClientRect().top >= screen / 2);
+            if (next) next.before(second);
+            else second.remove();
+          })();
+        </script>
+      )}
     </div>
 
     {/* Fallback videos — only IDs NOT inlined in the body via <Video/>.
@@ -413,11 +467,6 @@ const jsonLd = [
       </nav>
     )}
 
-    {/* Mobile-only 320x50 (Adsterra), well below the article body */}
-    {adPlan.mobileBanner && (
-      <AdsterraSlot format="320x50" position="mobile-banner" class="mt-10 md:hidden" />
-    )}
-
     {/* Helpful feedback — no backend; thanks message + nudge to comments */}
     <div class="mt-10 flex flex-col items-center gap-2 border-t border-border pt-6 text-center" data-helpful-root>
       <p class="text-sm text-muted-foreground">{shared.wasThisHelpful}</p>
@@ -434,17 +483,67 @@ const jsonLd = [
 
     {/* Comments — env empty = component renders nothing, no conditional needed.
         Placed at the very end: body → related → prev/next → feedback → comments → sponsor. */}
+    {/* 468x60 at the very end of the article, tablets and desktop (Adsterra) */}
+    {adPlan.articleEnd && (
+      <AdsterraSlot format="468x60" position="article-end" class="mt-10 hidden md:block" />
+    )}
     <Comments locale={locale} />
 
     {/* Sponsor / donation — env empty = component renders nothing */}
     <SponsorCard locale={locale} />
   </article>
-    {/* Desktop TOC — sticky, between article and sidebar */}
-    <div class="hidden w-56 shrink-0 lg:block xl:w-64">
-      <div class="sticky top-20 space-y-6">
-        <TableOfContents headings={headings} heading={shared.onThisPage} />
-        <WikiSidebar locale={locale} currentPath={Astro.url.pathname} compact={true} />
+    {/* Desktop TOC — sticky, between article and sidebar.
+        With a sidebar ad stack the column becomes a stack of tracks. Track 1 holds
+        the first unit, sticky together with the table of contents; every further
+        track holds one unit that sticks while its track scrolls by. Tracks exist
+        only while ads are on (see BaseLayout), and the script at the end drops
+        the ones the article is too short for, so the stack never makes a page
+        longer. Without a stack the column is exactly what it was. */}
+    <div class:list={['hidden w-56 shrink-0 xl:w-64', sidebarFirst ? 'lg:flex lg:flex-col' : 'lg:block']}>
+      <div class:list={[sidebarFirst && 'flex-[2_1_auto]']} data-aw-side-first={sidebarFirst ? '' : undefined}>
+        <div class="sticky top-20 space-y-6">
+          {sidebarFirst && <AdsterraSlot format={sidebarFirst} position="sidebar" />}
+          <TableOfContents headings={headings} heading={shared.onThisPage} />
+          <WikiSidebar locale={locale} currentPath={Astro.url.pathname} compact={true} />
+        </div>
       </div>
+      {sidebarTracks.map((track) => (
+        <div class="aw-side-track pt-6" style={`flex:1 1 ${track.room}px`} data-aw-side-track={track.room}>
+          <div class="sticky top-20">
+            <AdsterraSlot format={track.format} position={track.position} />
+          </div>
+        </div>
+      ))}
+      {sidebarTracks.length > 0 && (
+        <script is:inline>
+          (() => {
+            const col = document.currentScript.parentElement;
+            const article = col.previousElementSibling;
+            const first = col.querySelector('[data-aw-side-first]');
+            const tracks = Array.from(col.querySelectorAll('[data-aw-side-track]'));
+            if (!article || !first) return;
+            // Keep a track only if the article is long enough for everything above it plus
+            // the track itself. Before consent the first unit is not laid out yet, so its
+            // reserved size is added by hand.
+            const fit = () => {
+              const box = first.querySelector('[data-aw-ad-box]');
+              const hiddenUnit =
+                box && !document.documentElement.classList.contains('aw-ads-on')
+                  ? Number(box.dataset.h) + 44
+                  : 0;
+              let used = first.firstElementChild.offsetHeight + hiddenUnit + 300;
+              for (const track of tracks) {
+                used += Number(track.dataset.awSideTrack);
+                if (used > article.offsetHeight) track.remove();
+              }
+            };
+            // The column only shows from 1024px; measure when it does.
+            const wide = window.matchMedia('(min-width:1024px)');
+            if (wide.matches) fit();
+            else wide.addEventListener('change', fit, { once: true });
+          })();
+        </script>
+      )}
     </div>
   </div>
 

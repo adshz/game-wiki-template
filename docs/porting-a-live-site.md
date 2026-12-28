@@ -6,6 +6,7 @@ For sites that already run (hand-written `.astro` pages) and must keep their URL
 
 - **`permalink` frontmatter** (`src/lib/permalinks.ts`): an article keeps its live URL, e.g. `permalink: '/codes'`, instead of `/codes/all-codes`. Links, canonicals, breadcrumbs, JSON-LD, the sitemap, RSS, llms.txt and the sidebar all use it. The page is built only at that path. A permalink on `/<category>` replaces that category's list page. Keep the value on one line.
 - **`home.codesCard`** (`src/components/home/CodesCard.astro`): the newest few active codes plus a link to the codes page. Codes stay prominent without making the root page a codes page. Its data is the codes article's own `codes` frontmatter, so there's no second list.
+- **The ad layout** (`docs/ads.md`): banner under the header on every page, side rails, sidebar stack, in-content and end-of-article units. It is part of the layouts, so a port gets it by copying the template; do not carry over the old site's ad components or place units by hand.
 - **`pnpm check-permalinks`**: catches malformed, duplicate or colliding permalinks.
 - **`pnpm check-url-parity <old-sitemap.xml>`**: fails if any URL of the live site is missing from `dist/` and has no 301 in `public/_redirects`.
 
@@ -29,12 +30,13 @@ For sites that already run (hand-written `.astro` pages) and must keep their URL
    - `codesCard` points at the codes entry;
    - the FAQ moves to `/faq` unless the live root FAQ ranks, in which case keep it.
 7. **Navigation:** set the top nav by reference type (Codes first for codes games). Make the QuickStart card `href`s permalinks, because `check-links` flags hand-typed old paths.
-8. **Checks:**
-   - `pnpm build`, `pnpm check-permalinks`, `pnpm check-url-parity old-sitemap.xml`, `pnpm check-links`, `pnpm check-content`, `pnpm test`;
+8. **Ads:** put the site's Adsterra script URLs in its gitignored `.env` (`PUBLIC_AD_PROVIDER=adsterra`, one key per size: 728x90, 320x50, 300x250, 160x600, 160x300, 468x60; `PUBLIC_ADSTERRA_NATIVE` only for an adult audience, empty on Roblox and other young-audience wikis). Legal pages must use `LegalPage` (or pass `noAds` to `LocaleLayout`) so they stay ad-free. If the site changed the content width or the article sidebar width, follow "Things to know" in `docs/ads.md`.
+9. **Checks:**
+   - `pnpm build`, `pnpm check-permalinks`, `pnpm check-url-parity old-sitemap.xml`, `pnpm check-links`, `pnpm check-content`, `pnpm test`, `pnpm check-ads`;
    - titles and H1s match step 1;
    - Lighthouse and CLS at 390 px.
-9. **Refine:** run `/refine-taste` on the built pages at 390 and 1280 px.
-10. **Deploy:** copy `dist/` to the folder `coordinator/deploy.sh` ships (`preview/`), run `coordinator/deploy.sh <slug>` (same Worker), then re-run `check-url-parity` against the live URL list. Report "template live on <slug> <version>".
+10. **Refine:** run `/refine-taste` on the built pages at 390 and 1280 px.
+11. **Deploy:** copy `dist/` to the folder `coordinator/deploy.sh` ships (`preview/`), run `coordinator/deploy.sh <slug>` (same Worker), then re-run `check-url-parity` against the live URL list. Report "template live on <slug> <version>".
 
 ## Lessons from the ports (27 Dec 2026)
 
