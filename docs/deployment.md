@@ -198,7 +198,9 @@ AnvilWiki 是纯静态站点（`dist/`），可以部署到任何静态托管：
 | `PUBLIC_ADSENSE_SLOT_STICKY` | 可选 | Sticky 粘顶横幅 slot ID                                |
 | `PUBLIC_ADSENSE_SLOT_SIDEBAR`| 可选 | Sidebar 桌面端侧边栏 slot ID                           |
 | `PUBLIC_ADSENSE_SLOT_INCONTENT` | 可选 | InContent 文章内 slot ID                            |
-| `PUBLIC_GA_ID`              | 可选 | Google Analytics ID（有 cookie，经同意横幅门控）       |
+| `PUBLIC_GA_ID`              | 可选 | Google Analytics ID（有 cookie，经同意弹窗门控）       |
+| `PUBLIC_CONSENT_MODE`       | 可选 | 谁会看到同意弹窗：`region`（默认，仅英国、EEA、瑞士及国家未知的访客）/ `all` / `none`。详见 `docs/consent.md` |
+| `PUBLIC_UMAMI_SRC` / `PUBLIC_UMAMI_WEBSITE_ID` | 可选 | Umami（自建、无 cookie 的页面计数）。两项都填才加载；有同意弹窗的站上，页面浏览在访客允许“受众统计”后才计数 |
 | `PUBLIC_CF_BEACON_TOKEN`    | 可选 | Cloudflare Web Analytics beacon token（无 cookie）     |
 | `PUBLIC_GSC_VERIFICATION`   | 可选 | Google Search Console 验证 meta token                 |
 | `PUBLIC_SPONSOR_URL`        | 可选 | 赞助/捐赠卡链接（空 = 不渲染）                         |

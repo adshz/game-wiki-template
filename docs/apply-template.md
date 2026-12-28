@@ -263,6 +263,7 @@ tags: ["boss", "guide"]
 - **面向低龄玩家的站（如 Roblox 类）`PUBLIC_ADSTERRA_NATIVE` 留空**；不要加 Popunder、Smartlink、Social Bar。
 - 法律页用 `LegalPage` 布局就自动没有广告；自己写的页面如果不该有广告，给 `LocaleLayout` 传 `noAds`。
 - 改了正文最大宽度（默认 `max-w-7xl`）或文章侧栏宽度（默认 224–256px）的站，按 [ads.md](./ads.md) 的"Things to know"同步调整侧边栏位和侧栏尺寸。
+- 同意弹窗：默认 `PUBLIC_CONSENT_MODE=region`，只问英国、EEA、瑞士（以及国家未知）的访客，其他访客不弹窗、直接加载广告；`all` 全部询问，`none` 全部不问。国家由 `wrangler.toml` 里的 Worker（`worker/index.js`）提供。访客拒绝广告后，广告位显示本站自己的无 cookie 横幅，内容在 `src/config/house-ads.ts` 里改成你的其他站点链接。详见 [consent.md](./consent.md)。
 - 改完跑 `pnpm check-ads`。
 
 ---

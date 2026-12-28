@@ -236,6 +236,46 @@ King David looked at eldforge.app, found ads on one inner page only, and ordered
 
 **47. AdSense is unchanged.** It keeps its two article units. The order was about the Adsterra layout, and AdSense has its own placement rules to respect before a site applies.
 
+## Consent by region and the two-step pop-up (28 Dec 2026)
+
+King David approved "Round 3": the pop-up is asked only where the law needs it, and it is a two-step dialog with a switch per purpose. This **replaces decisions 24, 26 and 27** (ask every visitor, one banner with Accept and Decline, its wording) and changes 25. Built from the version adsterra-builder shipped on the three domain sites (mode switch, `aw-geo` cookie, centre pop-up, Umami events, invisible-until-drawn slots), restyled to Round 3. How it works: `docs/consent.md`.
+
+**48. `PUBLIC_CONSENT_MODE` = `region` (default) | `all` | `none`.** An unknown value means `region` with a build warning.
+
+- Why `region` as the default and not `all`: the order was to get ads in front of visitors who do not legally need the question.
+- Country unknown means ask, and so does a browser that sends Global Privacy Control, as on the three sites.
+
+**49. The country reaches the page as a cookie, `aw-geo`, set by a Worker in front of the assets (`worker/index.js`).**
+
+- Other options: inline the country into the HTML (the Worker would have to rewrite every page, and a cached page would carry the wrong country); a small same-origin endpoint (an extra request before the first paint).
+- Why: one header on a response that is otherwise unchanged. Same cookie name, lifetime and `?aw-geo=` test override as the Worker the three sites already use, so nothing differs between a site deployed by the coordinator script and one deployed with the template's own `wrangler.toml`.
+- The Worker runs for pages only (`run_worker_first` excludes `/_astro`, `/pagefind`, `/fonts`, `/images`), so static files do not count as Worker requests.
+- Cost: page requests now count against the Workers request allowance (100,000 a day on the free plan).
+
+**50. Two purposes, each with a real switch: advertising and audience measurement.** The stored value stays one word: `accepted`, `declined` (both as before), `ads`, `stats`.
+
+- Why keep the old two words: a visitor who answered the first pop-up on the three sites keeps their answer.
+- A purpose the site does not have is not listed. The pop-up names the ad network that is on, Umami and Google Analytics only when they are set, and Cloudflare under "Essential". Nothing else is named and no partner count is shown.
+
+**51. Umami page views are gated by the audience-measurement switch; the consent counters are not.**
+
+- The approved design lists "Audience measurement (Umami)" with a switch that is off by default. A switch that did nothing would be untrue, so on a site with the pop-up Umami's automatic page view is off and the page view is sent only once the purpose is allowed.
+- The order also asks for Umami events for "prompt shown" and each answer, which could never be measured for visitors who refuse if everything were gated. So those events, which carry no identifier, are sent either way, and the Privacy page says so.
+- **Consequence to know about:** page views from UK, EEA and Swiss visitors who do not answer or who refuse are no longer in Umami. If King David prefers full page counts, the alternative is to describe Umami under "Always on" and drop its switch; that is a wording change in the pop-up and one line in `BaseLayout.astro`.
+- Umami is gated only when the template loads it (`PUBLIC_UMAMI_SRC`, `PUBLIC_UMAMI_WEBSITE_ID`). A script added after the build by a deploy tool is invisible to the template.
+
+**52. Refused advertising shows house banners, in the main slots only.** A JSON list in the page, turned into plain links by the loader; `src/config/house-ads.ts` per site.
+
+- Why not in the rails and the extra sidebar tracks: eleven copies of two links on one page would look broken. The banner under the header, the in-content slots, the first sidebar slot and the end-of-article slots are filled.
+- Default list: the site's own home and "recent" pages, because the template cannot know a site's sister wikis. An empty list switches house banners off.
+- Only for Adsterra slots. AdSense units are left alone.
+
+**53. Both buttons on screen 1 are filled and the same size ("Do not consent", "Consent").** As in the approved prototype: refusing is as easy as accepting.
+
+**54. Escape and a click outside do nothing; the page behind is scroll-locked.** The order. "Cookie settings" at the bottom of every page reopens the pop-up for everyone, and taking away something that is already running reloads the page so it stops at once.
+
+**55. A slot is invisible from the moment its frame is created until the unit draws** (it used to be visible for 5 seconds first), and a page view on which nothing drew pauses the slots for 10 minutes in that tab. Ported from the three sites. This changes decision 25.
+
 ## Left out on purpose
 
 - No Popunder, Smartlink / Direct Link, Interstitial, Social Bar or anti-adblock code, and no setting that could add one.

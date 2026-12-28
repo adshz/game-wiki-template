@@ -1,6 +1,6 @@
 # Ads: switching a network on, off or over
 
-The template shows ads from **one** network at a time, chosen by one env value. With nothing set there are no ads, no ad scripts and no cookie banner for ads.
+The template shows ads from **one** network at a time, chosen by one env value. With nothing set there are no ads, no ad scripts and no consent pop-up.
 
 | `PUBLIC_AD_PROVIDER`                                   | What you get                                                                                                          |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
@@ -15,7 +15,9 @@ Env values are read at build time: set them in `.env` for a local build or as Gi
 - Legal pages and the 404 page never carry ads.
 - Units inside an article (in-content, sidebar, end of article) appear only on articles with at least about 300 words, counted on the page as rendered (so a page built from tables and other components counts in full).
 - Every slot has an "Advertisement" label and reserves its exact size, so the page does not move when an ad arrives.
-- Nothing is requested from an ad network until the visitor accepts the cookie banner. Units below the first screen load only when the reader gets near them.
+- Where consent is asked, nothing is requested from an ad network before the visitor consents. By default it is asked in the UK, the EEA and Switzerland only; visitors elsewhere get ads without a prompt (`PUBLIC_CONSENT_MODE`, see `docs/consent.md`). Units below the first screen load only when the reader gets near them.
+- A slot stays invisible, label included, until its unit has drawn something, and keeps its space. If no unit on a page drew anything, the slots are not shown and nothing is requested on the next pages of that tab for 10 minutes.
+- A visitor who refuses advertising sees the site's own cookie-free banners in the main slots instead (Adsterra; `src/config/house-ads.ts`).
 - A slot with an empty key is not rendered.
 
 ## Adsterra
@@ -82,9 +84,9 @@ Things to know:
    So a value looks like `PUBLIC_ADSTERRA_300x250=https://<host>/<path>/<key>`. The template reads the ad host from that URL and the key from its last part, and rebuilds the snippet from the two. It contains no Adsterra host of its own, so when Adsterra moves to another host you only paste the new URL. A key on its own is not accepted: the slot is not rendered and the build prints a warning.
 
 3. Set `PUBLIC_AD_PROVIDER=adsterra`, build, deploy.
-4. Open the home page, a list page and a few articles on a phone and a desktop, click Accept on the cookie banner and scroll. If the Native Banner is cut off or leaves a gap, set `PUBLIC_ADSTERRA_NATIVE_HEIGHT` to its real height in px as `mobile,desktop` (default `420,260`).
+4. Open the home page, a list page and a few articles on a phone and a desktop, click Consent if the pop-up shows, and scroll. If the Native Banner is cut off or leaves a gap, set `PUBLIC_ADSTERRA_NATIVE_HEIGHT` to its real height in px as `mobile,desktop` (default `420,260`).
 
-While Adsterra is the provider, the cookie banner and the Privacy page name Adsterra. `public/ads.txt`: add Adsterra lines only if the dashboard gives you some for the site.
+While Adsterra is the provider, the consent pop-up and the Privacy page name Adsterra. `public/ads.txt`: add Adsterra lines only if the dashboard gives you some for the site.
 
 Each unit runs in a sandboxed iframe that cannot redirect the tab unless the visitor clicks the ad. If a unit never fills and you suspect the sandbox, set `PUBLIC_ADSTERRA_SANDBOX=off` on a test build to compare, and report what you find before leaving it off.
 

@@ -25,8 +25,22 @@
 
 name = "anvilwiki"
 compatibility_date = "2026-08-17"
+# Small Worker in front of the static assets. It only adds the visitor's
+# country (Cloudflare's own value) to HTML responses as the `aw-geo` cookie, so
+# the consent pop-up is shown only where it is needed (PUBLIC_CONSENT_MODE,
+# docs/consent.md). Remove `main`, `binding` and `run_worker_first` to go back
+# to assets only: every visitor is then asked (country unknown = ask).
+main = "worker/index.js"
+
+# Optional: 301 www.<domain> and the *.workers.dev address to the apex domain.
+# [vars]
+# CANONICAL_HOST = "your-domain.wiki"
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 html_handling = "drop-trailing-slash"
 not_found_handling = "404-page"
+# The Worker runs for pages only. Hashed assets, search index, fonts and images
+# are served straight from the asset store and never count as Worker requests.
+run_worker_first = ["/*", "!/_astro/*", "!/pagefind/*", "!/fonts/*", "!/images/*"]
