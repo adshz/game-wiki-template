@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONSENT_COUNTRIES, countryGroup, needsPrompt, resolveConsentMode } from '~/lib/consent';
 import { usableHouseAds } from '~/config/house-ads';
-// @ts-expect-error plain JS Worker module, no types
 import worker from '../worker/index.js';
 
 describe('consent mode', () => {
