@@ -30,7 +30,8 @@ Every site built on the template gets this layout as soon as the keys are set. N
 | --- | --- | --- | --- |
 | Between the nav header and the page body | 728x90 | every page except legal and 404: home, hub and list pages included | 768px and wider |
 | Same place | 320x50 | same | narrower than 768px |
-| Left and right of the content, fixed while scrolling | 160x600, twice | same | 1680px wide and 740px tall, or more. Hidden below that, so a rail never covers content |
+| Left and right of the content, fixed while scrolling | 160x600, twice | same | 1680px wide and 840px tall, or more (740px tall when the bottom sticky banner is off). Hidden below that, so a rail never covers content or the bottom banner |
+| Fixed to the bottom of the screen, with a close button (closing hides it for the rest of the session). Slides in only once the unit has drawn. Off with `PUBLIC_AD_STICKY_BOTTOM=off` | 728x90 (768px and wider), 320x50 (narrower) | same | all |
 | Home page, under the "popular" list in the sidebar column | 300x250 | home | all |
 | Article, after the opening section | 300x250 | articles of 300+ words | all, phones included |
 | Article, a second time further down | 300x250 | long articles only: at least one screen of content between the two | all |

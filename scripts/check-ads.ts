@@ -224,6 +224,8 @@ const ADSENSE_TRACE = /adsbygoogle|googlesyndication/i;
 const SLOT_RE = /data-aw-ad="([a-z0-9-]+)"/g;
 const slotsOf = (html: string) => [...html.matchAll(SLOT_RE)].map((m) => m[1]);
 const PAGE_SLOTS = ['top-banner', 'top-banner-mobile', 'rail-left', 'rail-right'];
+// The bottom sticky bar comes after the footer, so its slots are last in the HTML.
+const STICKY_SLOTS = ['sticky-bottom', 'sticky-bottom-mobile'];
 const LEGAL = ['about', 'privacy-policy', 'terms-of-service', 'copyright', 'contact'];
 const LONG_ARTICLE = 'bosses/emberfang/index.html';
 const THIN_ARTICLE = 'codes/all-codes/index.html'; // demo codes page: under 300 words
@@ -267,6 +269,7 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
   const slots = slotsOf(article);
   const expected = [
     ...PAGE_SLOTS,
+    ...STICKY_SLOTS,
     'in-content',
     'end-of-article',
     'article-end',
@@ -307,10 +310,24 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
       article,
     ) &&
       /\.aw-rail,\.aw-side-track\{display:none\}/.test(article) &&
-      /@media \(min-width:1680px\) and \(min-height:740px\)\{\s*html\.aw-ads-on \.aw-rail\{display:block;position:fixed/.test(
+      /@media \(min-width:1680px\) and \(min-height:840px\)\{\s*html\.aw-ads-on \.aw-rail\{display:block;position:fixed/.test(
         article,
       ),
     'adsterra: side rails are 160x600, hidden unless the screen is wide and tall enough',
+  );
+  check(
+    /<div class="aw-sticky-space" aria-hidden="true"><\/div>\s*<div class="aw-sticky" id="aw-sticky">/.test(
+      article,
+    ) &&
+      /class="[^"]*hidden md:block[^"]*" data-aw-ad="sticky-bottom" data-aw-ad-format="728x90"/.test(
+        article,
+      ) &&
+      /class="[^"]*md:hidden[^"]*" data-aw-ad="sticky-bottom-mobile" data-aw-ad-format="320x50"/.test(
+        article,
+      ) &&
+      /\.aw-sticky,\.aw-sticky-space\{display:none\}/.test(article) &&
+      article.indexOf('id="aw-sticky"') > article.indexOf('</footer>'),
+    'adsterra: bottom sticky bar is 728x90 from 768px up and 320x50 below, after the footer, hidden by default',
   );
   const formatOf = (pos: string) =>
     article.match(new RegExp(`data-aw-ad="${pos}" data-aw-ad-format="([^"]+)"`))?.[1];
@@ -417,8 +434,8 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
   check(!/data-aw-ad=/.test(read(adsterraDir, '404.html')), 'adsterra: 404 page has no slots');
   const home = slotsOf(read(adsterraDir, 'index.html'));
   check(
-    home.join() === [...PAGE_SLOTS, 'home-sidebar'].join(),
-    'adsterra: home page has the top banner, the rails and the sidebar unit',
+    home.join() === [...PAGE_SLOTS, 'home-sidebar', ...STICKY_SLOTS].join(),
+    'adsterra: home page has the top banner, the rails, the sidebar unit and the bottom sticky banner',
     home.join(),
   );
   for (const [name, file] of [
@@ -429,8 +446,8 @@ const adsterraDir = build('adsterra', { PUBLIC_AD_PROVIDER: 'adsterra' });
   ]) {
     const got = slotsOf(read(adsterraDir, file));
     check(
-      got.join() === PAGE_SLOTS.join(),
-      `adsterra: ${name} has the top banner and the rails, and no article units`,
+      got.join() === [...PAGE_SLOTS, ...STICKY_SLOTS].join(),
+      `adsterra: ${name} has the top banner, the rails and the bottom sticky banner, and no article units`,
       got.join(),
     );
   }
@@ -648,14 +665,41 @@ async function open(
         PerformanceEntry & {
           value: number;
           hadRecentInput: boolean;
-          sources: Array<{ node: Node | null }>;
+          sources: Array<{
+            node: Node | null;
+            previousRect: DOMRectReadOnly;
+            currentRect: DOMRectReadOnly;
+          }>;
         }
       >) {
         if (e.hadRecentInput) continue;
         const headerOnly =
           e.sources.length > 0 &&
           e.sources.every((s) => s.node instanceof Element && !!s.node.closest('header'));
-        if (!headerOnly) (window as unknown as { __cls: number }).__cls += e.value;
+        // A second one is left out for the same reason: on a wide screen the article is
+        // centred until the parser reaches the column after it (table of contents), then
+        // moves sideways. That column is there with ads off too. Only a purely sideways
+        // move of the article alone is skipped; an ad arriving late moves things down.
+        const articleSideways =
+          e.sources.length === 1 &&
+          e.sources[0].node instanceof Element &&
+          e.sources[0].node.tagName === 'ARTICLE' &&
+          e.sources[0].previousRect.y === e.sources[0].currentRect.y &&
+          e.sources[0].previousRect.height === e.sources[0].currentRect.height;
+        if (!headerOnly && !articleSideways) {
+          (window as unknown as { __cls: number }).__cls += e.value;
+          const w = window as unknown as { __clsSrc?: string[] };
+          (w.__clsSrc ??= []).push(
+            `${e.value.toFixed(4)}@${Math.round(e.startTime)}ms:` +
+              e.sources
+                .map((s) =>
+                  s.node instanceof Element
+                    ? `${s.node.tagName.toLowerCase()}.${String(s.node.className).slice(0, 40)}`
+                    : '?',
+                )
+                .join('|'),
+          );
+        }
       }
     }).observe({ type: 'layout-shift', buffered: true });
   });
@@ -936,11 +980,11 @@ async function consentChecks(browser: Browser, origin: string) {
     );
     const hidden = await s.page.evaluate(
       () =>
-        Array.from(document.querySelectorAll('.aw-rail, .aw-side-track')).filter(
+        Array.from(document.querySelectorAll('.aw-rail, .aw-side-track, .aw-sticky')).filter(
           (el) => el.getClientRects().length > 0,
         ).length,
     );
-    check(hidden === 0, `${name}: rails and extra sidebar units stay hidden without ads`);
+    check(hidden === 0, `${name}: rails, the bottom sticky bar and extra sidebar units stay hidden without ads`);
     // Next page view: slots are reserved from first paint, nothing shifts, still no request.
     await s.page.goto(origin + ARTICLE, { waitUntil: 'networkidle0' });
     await scrollThrough(s.page);
@@ -1207,6 +1251,91 @@ async function browserChecks(chrome: string) {
       await s.close();
     }
 
+    for (const [name, viewport, mobile, slotName, barHeight] of [
+      ['desktop', DESKTOP, false, 'sticky-bottom', 119],
+      ['mobile', PHONE, true, 'sticky-bottom-mobile', 79],
+    ] as const) {
+      console.log(`\n▶ browser: bottom sticky banner (${name})`);
+      const s = await returning(viewport, mobile);
+      await visit(s, ARTICLE);
+      const bar = () =>
+        s.page.evaluate(() => {
+          const el = document.getElementById('aw-sticky');
+          const r = el?.getBoundingClientRect();
+          const space = document.querySelector('.aw-sticky-space')?.getBoundingClientRect();
+          const close = document.querySelector('[data-aw-sticky-close]')?.getBoundingClientRect();
+          const footer = document.querySelector('footer')?.getBoundingClientRect();
+          return {
+            shown: !!el && el.getClientRects().length > 0,
+            position: el ? getComputedStyle(el).position : '',
+            top: Math.round(r?.top ?? 0),
+            bottom: Math.round(r?.bottom ?? 0),
+            closeTop: Math.round(close?.top ?? 0),
+            closeSize: [Math.round(close?.width ?? 0), Math.round(close?.height ?? 0)],
+            space: Math.round(space?.height ?? 0),
+            footerBelowSpace: !!footer && !!space && footer.bottom <= space.top + 1,
+            screen: window.innerHeight,
+            scrollWidth: document.documentElement.scrollWidth,
+            width: window.innerWidth,
+            cls: (window as unknown as { __cls: number }).__cls,
+          };
+        });
+      let snap = await snapshot(s.page);
+      let b = await bar();
+      check(
+        snap.loaded.includes(slotName) &&
+          !snap.loaded.includes(mobile ? 'sticky-bottom' : 'sticky-bottom-mobile'),
+        `${name}: the bottom sticky unit loads, and only the one for this screen`,
+        snap.loaded.join(),
+      );
+      check(
+        b.shown && b.position === 'fixed' && b.top >= b.screen && b.closeTop >= b.screen,
+        `${name}: until its unit draws, the bar (and its close button) stays off screen`,
+        JSON.stringify(b),
+      );
+      // Ad requests are blocked here, so nothing draws. Put a creative-sized element in
+      // the frame, as a filled unit would, and the loader must bring the bar in.
+      await s.page.evaluate((n) => {
+        const frame = document.querySelector<HTMLIFrameElement>(`[data-aw-ad="${n}"] iframe`);
+        const img = frame?.contentDocument?.createElement('div');
+        if (!frame || !img) return;
+        img.style.cssText = 'width:300px;height:50px;background:#888';
+        frame.contentDocument!.body.appendChild(img);
+      }, slotName);
+      await sleep(1200);
+      b = await bar();
+      check(
+        b.bottom === b.screen && b.screen - b.top === barHeight && b.space === barHeight,
+        `${name}: once drawn, the bar sits on the bottom edge (${barHeight}px) with the same space kept after the footer`,
+        JSON.stringify(b),
+      );
+      check(
+        b.footerBelowSpace && b.scrollWidth <= b.width && b.cls === 0,
+        `${name}: the bar covers no footer content, adds no sideways scroll and shifts nothing (CLS 0)`,
+        JSON.stringify(b),
+      );
+      check(
+        b.closeSize[0] >= 28 && b.closeSize[1] >= 28 && b.closeTop < b.top,
+        `${name}: the close button sits above the bar, not over the ad`,
+        JSON.stringify(b),
+      );
+      await s.page.click('[data-aw-sticky-close]');
+      await sleep(200);
+      b = await bar();
+      check(!b.shown && b.space === 0, `${name}: closing removes the bar and its space`, JSON.stringify(b));
+      await s.page.evaluate(() => sessionStorage.removeItem('aw-nofill'));
+      await s.page.goto(HOME, { waitUntil: 'networkidle0' });
+      await sleep(300);
+      snap = await snapshot(s.page);
+      b = await bar();
+      check(
+        !b.shown && !snap.loaded.some((n) => n.startsWith('sticky-bottom')),
+        `${name}: once closed, the next page in the same session shows no bar and loads no unit for it`,
+        snap.loaded.join(),
+      );
+      await s.close();
+    }
+
     console.log('\n▶ browser: layout, side rails (desktop 1760)');
     {
       const s = await returning(WIDE);
@@ -1255,6 +1384,9 @@ async function browserChecks(chrome: string) {
       check(
         (await snapshot(s.page)).cls === 0,
         `${name}, component page: placing the units in the browser shifts nothing (CLS 0)`,
+        (
+          await s.page.evaluate(() => (window as unknown as { __clsSrc?: string[] }).__clsSrc ?? [])
+        ).join('; '),
       );
       if (!mobile) {
         check(

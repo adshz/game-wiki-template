@@ -116,6 +116,8 @@ for (const w of adConfig.warnings) console.warn(`[ads] ${w}`);
 const adsenseClient =
   adConfig.provider === 'adsense' && adsEnabled(adConfig) ? adConfig.adsense.client : undefined;
 const adsterraOn = adConfig.provider === 'adsterra' && adsEnabled(adConfig);
+// Rails need room above the bottom sticky bar: 96px offset + 620px rail + 119px bar.
+const railMinHeight = adsterraOn && adConfig.adsterra.stickyBottom ? 840 : 740;
 const needsConsent = !!(gaId || adsenseClient || adsterraOn);
 // Umami (optional, cookieless). Without a consent prompt on the site it counts
 // page views by itself. With one, page views are the "audience measurement"
@@ -369,7 +371,7 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
       <script is:inline type="application/json" id="aw-house-ads" set:html={JSON.stringify(houseAdList)} />
     )}
     {adsterraOn && (
-      <style is:inline>
+      <style is:inline set:html={`
         html:not(.aw-ads-on):not(.aw-house-on) .aw-ad{display:none!important}
         .aw-house{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-sizing:border-box;width:100%;height:100%;padding:6px 10px;overflow:hidden;border:1px solid hsl(var(--border));border-radius:6px;background:hsl(var(--muted));color:hsl(var(--foreground));text-align:center;text-decoration:none;font-size:13px;line-height:1.25}
         .aw-house b{font-size:14px}
@@ -379,12 +381,21 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
         @media (min-width:768px){.aw-ad-native{height:var(--aw-ad-h-md)}}
         .aw-rail,.aw-side-track{display:none}
         html.aw-ads-on .aw-side-track{display:block}
-        @media (min-width:1680px) and (min-height:740px){
+        @media (min-width:1680px) and (min-height:${railMinHeight}px){
           html.aw-ads-on .aw-rail{display:block;position:fixed;top:6rem;z-index:20}
           .aw-rail-l{left:calc(50% - var(--aw-content-w,80rem)/2 - 184px)}
           .aw-rail-r{right:calc(50% - var(--aw-content-w,80rem)/2 - 184px)}
         }
-      </style>
+        .aw-sticky,.aw-sticky-space{display:none}
+        html.aw-ads-on.aw-sticky-on{--aw-sticky-h:79px;--aw-sticky-lift:107px}
+        html.aw-ads-on.aw-sticky-on .aw-sticky-space{display:block;height:calc(var(--aw-sticky-h) + env(safe-area-inset-bottom,0px))}
+        html.aw-ads-on.aw-sticky-on .aw-sticky{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:4px 0;box-sizing:border-box;height:calc(var(--aw-sticky-h) + env(safe-area-inset-bottom,0px));border-top:1px solid hsl(var(--border));background:hsl(var(--background));transform:translateY(calc(100% + 30px));transition:transform .2s ease-out}
+        html.aw-ads-on.aw-sticky-on .aw-sticky.aw-drawn{transform:none}
+        .aw-sticky-close{position:absolute;right:8px;top:-28px;display:flex;align-items:center;justify-content:center;width:36px;height:28px;border:1px solid hsl(var(--border));border-bottom:0;border-radius:6px 6px 0 0;background:hsl(var(--background));color:hsl(var(--muted-foreground));cursor:pointer}
+        .aw-sticky-close:hover{color:hsl(var(--foreground))}
+        @media (min-width:768px){html.aw-ads-on.aw-sticky-on{--aw-sticky-h:119px;--aw-sticky-lift:147px}}
+        @media (prefers-reduced-motion:reduce){html.aw-ads-on.aw-sticky-on .aw-sticky{transition:none}}
+      `} />
       <script is:inline>
         // Reserve the slots before first paint for a visitor whose ads will load: one who
         // accepted, or one who is not asked. Not while ads recently failed to fill in this tab

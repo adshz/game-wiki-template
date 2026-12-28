@@ -1,0 +1,84 @@
+---
+/**
+ * StickyBottomAd — a banner fixed to the bottom of the screen, with a close button.
+ *
+ * Rendered by LocaleLayout on the same pages as TopBannerAd (every page except
+ * legal pages; the 404 page has no site layout), unless the site sets
+ * PUBLIC_AD_STICKY_BOTTOM=off.
+ *
+ *   - 768px and wider: 728x90 (PUBLIC_ADSTERRA_728x90)
+ *   - narrower:        320x50 (PUBLIC_ADSTERRA_320x50)
+ * The same keys as the top banner: each unit runs in its own iframe.
+ *
+ * Adsterra only. Like every slot, the bar exists only with ads on
+ * (`html.aw-ads-on`): never before consent, never for a visitor who refused
+ * (house banners stay in the page, not in a fixed bar). It slides in once its
+ * unit has drawn, so a unit that does not fill never leaves an empty bar on
+ * the screen. The loader (src/lib/ad-loader.ts) keeps a slot `visibility:
+ * hidden` until its creative shows; the script below watches for that.
+ *
+ * The bar is `position: fixed`, so it shifts nothing. A spacer of the same
+ * height after the footer keeps the end of the page reachable, and
+ * `--aw-sticky-lift` lifts the back-to-top button above the bar and its close
+ * button.
+ *
+ * Closing it hides it for the rest of the browser session (sessionStorage);
+ * styles are in BaseLayout.
+ */
+import { Icon } from 'astro-icon/components';
+import AdsterraSlot from './AdsterraSlot.astro';
+import { getUi } from '~/i18n/ui';
+import { isLocale } from '~/i18n/routing';
+
+const current = Astro.currentLocale;
+const shared =
+  current && isLocale(current)
+    ? ((getUi(current).shared ?? {}) as unknown as Record<string, string>)
+    : {};
+const closeAd = shared.closeAd ?? 'Close ad';
+---
+
+<div class="aw-sticky-space" aria-hidden="true"></div>
+<div class="aw-sticky" id="aw-sticky">
+  <button type="button" class="aw-sticky-close" aria-label={closeAd} data-aw-sticky-close>
+    <Icon name="lucide:x" class="h-4 w-4" />
+  </button>
+  <AdsterraSlot format="728x90" position="sticky-bottom" class="hidden md:block" />
+  <AdsterraSlot format="320x50" position="sticky-bottom-mobile" class="md:hidden" />
+</div>
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    let closed = false;
+    try {
+      closed = sessionStorage.getItem('aw-sticky-closed') === '1';
+    } catch {
+      /* storage unavailable */
+    }
+    if (!closed) root.classList.add('aw-sticky-on');
+    const bar = document.getElementById('aw-sticky');
+    if (bar && !closed && 'MutationObserver' in window) {
+      const sync = () =>
+        bar.classList.toggle(
+          'aw-drawn',
+          Array.from(bar.querySelectorAll('.aw-ad')).some(
+            (slot) => slot.querySelector('iframe') && slot.style.visibility !== 'hidden',
+          ),
+        );
+      new MutationObserver(sync).observe(bar, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['style'],
+      });
+    }
+    document.querySelector('[data-aw-sticky-close]')?.addEventListener('click', () => {
+      root.classList.remove('aw-sticky-on');
+      try {
+        sessionStorage.setItem('aw-sticky-closed', '1');
+      } catch {
+        /* storage unavailable */
+      }
+    });
+  })();
+</script>

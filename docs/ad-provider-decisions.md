@@ -281,3 +281,23 @@ King David approved "Round 3": the pop-up is asked only where the law needs it, 
 - No Popunder, Smartlink / Direct Link, Interstitial, Social Bar or anti-adblock code, and no setting that could add one.
 - No ad refresh, no unit fixed to a phone screen.
 - No change to the "not directed at children under 13" line on the Privacy page. With Roblox audiences that line deserves a separate look before ads go live.
+
+## Bottom sticky banner (28 Dec 2026)
+
+King David liked the bottom sticky ad on taskbarhero.wiki and asked for one on our sites. That site gets it from a managed network (Venatus), whose script injects it; with Adsterra we build the bar ourselves from a standard banner unit.
+
+**56. A standard banner in a fixed bar, not Adsterra's Social Bar.** Social Bar stays banned (decision on formats above). The bar holds the same 728x90 / 320x50 units as the top banner, each in its own sandboxed frame, so no new key is needed. Not checked: Adsterra's own rules on putting a banner in a fixed position (nothing found in their public pages; ask the account manager).
+
+**57. On by default with Adsterra, one env value to switch it off** (`PUBLIC_AD_STICKY_BOTTOM=off`). The order was "for our sites", so new and ported sites get it without work. Same pages as the top banner: never legal pages or the 404 page.
+
+**58. The bar slides in only after its unit has drawn.** The loader keeps a slot invisible until the creative shows (decision 55); the bar's own script watches for that. A unit that does not fill never leaves an empty bar over the page. The detection lives in the component, not in `ad-loader.ts`: growing the loader past Vite's 4 KB inline limit makes it a separate file, which then exists in `none` and `adsense` builds too.
+
+**59. Close hides it for the browser session** (`sessionStorage`), and no unit is requested for it on later pages of that session. It comes back on the next visit. Alternative: remember forever (loses the placement for regular readers) or per page (the visitor has to close it on every page).
+
+**60. Only with ads on.** Not before consent, and not for a visitor who refused: house banners stay inside the page, never in a fixed bar.
+
+**61. Nothing moves.** The bar is `position: fixed`; a spacer of the same height after the footer keeps the end of the page reachable; `--aw-sticky-lift` raises the back-to-top button. Height: 79px on phones, 119px from 768px (label 20px + banner + 8px padding + 1px border), plus the phone's bottom safe area.
+
+**62. Side rails need 840px of height while the sticky is on** (was 740px): 96px offset + 620px rail + 119px bar, so a rail never reaches the bar. With the sticky off the limit is 740px as before.
+
+**63. `check-ads` no longer counts one shift that is not an ad effect:** on a wide screen the article is centred until the parser reaches the table-of-contents column after it, then moves sideways. It happens with ads off too and made the "component page, CLS 0" check fail at random (CI on 28 Dec). Only a purely sideways move of the article element alone is skipped. The shift itself is still there for readers on slow parses; fixing it means changing the article page's layout, which is a separate change.

@@ -10,7 +10,8 @@
  *
  * Where units go (the Adsterra layout; see docs/ads.md):
  *   - every page except legal pages and the 404 page: a banner between the
- *     header and the body, and side rails on very wide screens (planPageAds);
+ *     header and the body, a banner fixed to the bottom of the screen, and side
+ *     rails on very wide screens (planPageAds);
  *   - article pages with at least MIN_AD_PAGE_WORDS words, counted on the page
  *     as rendered (see ./ad-words): in-content units, a stack of units down
  *     the sidebar column, and the end-of-article units (planArticleAds);
@@ -78,6 +79,8 @@ export interface AdConfig {
     units: Partial<Record<AdsterraFormat, AdsterraUnit>>;
     /** Run each unit in a sandboxed iframe (blocks top-level redirects without a click). */
     sandbox: boolean;
+    /** Banner fixed to the bottom of the screen (on unless PUBLIC_AD_STICKY_BOTTOM=off). */
+    stickyBottom: boolean;
     nativeHeight: { mobile: number; desktop: number };
   };
   /** Human-readable config problems (bad provider name, malformed key…). */
@@ -180,6 +183,7 @@ export function resolveAdConfig(env: Env): AdConfig {
     adsterra: {
       units,
       sandbox: str(env.PUBLIC_ADSTERRA_SANDBOX).toLowerCase() !== 'off',
+      stickyBottom: str(env.PUBLIC_AD_STICKY_BOTTOM).toLowerCase() !== 'off',
       nativeHeight: parseNativeHeight(env.PUBLIC_ADSTERRA_NATIVE_HEIGHT),
     },
     warnings,
@@ -232,6 +236,11 @@ export interface PageAdPlan {
   topBanner: boolean;
   /** 160x600 fixed left and right of the content on very wide screens. */
   sideRails: boolean;
+  /**
+   * Banner fixed to the bottom of the screen, with a close button: 728x90 from
+   * 768px up, 320x50 below (the top banner's keys). Off with PUBLIC_AD_STICKY_BOTTOM=off.
+   */
+  stickyBottom: boolean;
 }
 
 /**
@@ -240,9 +249,15 @@ export interface PageAdPlan {
  * Adsterra only: AdSense keeps to article pages.
  */
 export function planPageAds(config: AdConfig, page: { adFree?: boolean } = {}): PageAdPlan {
-  if (page.adFree || config.provider !== 'adsterra') return { topBanner: false, sideRails: false };
+  if (page.adFree || config.provider !== 'adsterra')
+    return { topBanner: false, sideRails: false, stickyBottom: false };
   const u = config.adsterra.units;
-  return { topBanner: !!(u['728x90'] || u['320x50']), sideRails: !!u['160x600'] };
+  const banner = !!(u['728x90'] || u['320x50']);
+  return {
+    topBanner: banner,
+    sideRails: !!u['160x600'],
+    stickyBottom: banner && config.adsterra.stickyBottom,
+  };
 }
 
 /**
