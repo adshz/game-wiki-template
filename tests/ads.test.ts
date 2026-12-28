@@ -84,7 +84,7 @@ describe('provider switch', () => {
     expect(plan.sidebar).toEqual([]);
     expect(plan.endOfArticle).toBe(true);
     expect(plan.sticky).toBe(true);
-    expect(planPageAds(after)).toEqual({ topBanner: false, sideRails: false });
+    expect(planPageAds(after)).toEqual({ topBanner: false, sideRails: false, stickyBottom: false });
   });
 
   it('adsterra with AdSense keys present never enables AdSense', () => {
@@ -184,17 +184,29 @@ describe('Adsterra keys', () => {
 describe('page policy', () => {
   const adsterra = resolveAdConfig({ PUBLIC_AD_PROVIDER: 'adsterra', ...ADSTERRA_KEYS });
 
+  it('the bottom sticky banner is on by default and one env value switches it off', () => {
+    const off = resolveAdConfig({
+      PUBLIC_AD_PROVIDER: 'adsterra',
+      ...ADSTERRA_KEYS,
+      PUBLIC_AD_STICKY_BOTTOM: 'off',
+    });
+    expect(planPageAds(off)).toEqual({ topBanner: true, sideRails: true, stickyBottom: false });
+    expect(planPageAds(adsterra).stickyBottom).toBe(true);
+    expect(planPageAds(adsterra, { adFree: true }).stickyBottom).toBe(false);
+  });
+
   it('pages under the word minimum get no units', () => {
     expect(planArticleAds(adsterra, { words: MIN_AD_PAGE_WORDS - 1 }).enabled).toBe(false);
     expect(planArticleAds(adsterra, { words: MIN_AD_PAGE_WORDS }).enabled).toBe(true);
   });
 
   it('every page but an ad-free one carries the top banner and the side rails', () => {
-    expect(planPageAds(adsterra)).toEqual({ topBanner: true, sideRails: true });
-    expect(planPageAds(adsterra, { adFree: true })).toEqual({ topBanner: false, sideRails: false });
+    expect(planPageAds(adsterra)).toEqual({ topBanner: true, sideRails: true, stickyBottom: true });
+    expect(planPageAds(adsterra, { adFree: true })).toEqual({ topBanner: false, sideRails: false, stickyBottom: false });
     expect(planPageAds(resolveAdConfig({ PUBLIC_AD_PROVIDER: 'none', ...ADSTERRA_KEYS }))).toEqual({
       topBanner: false,
       sideRails: false,
+      stickyBottom: false,
     });
   });
 
@@ -203,7 +215,7 @@ describe('page policy', () => {
       PUBLIC_AD_PROVIDER: 'adsterra',
       PUBLIC_ADSTERRA_320x50: BANNER_URL,
     });
-    expect(planPageAds(phoneOnly)).toEqual({ topBanner: true, sideRails: false });
+    expect(planPageAds(phoneOnly)).toEqual({ topBanner: true, sideRails: false, stickyBottom: true });
   });
 
   it('a thin article still carries the page-level units, but none of its own', () => {
@@ -262,7 +274,7 @@ describe('page policy', () => {
       sidebar: [],
       sticky: false,
     });
-    expect(planPageAds(c)).toEqual({ topBanner: false, sideRails: false });
+    expect(planPageAds(c)).toEqual({ topBanner: false, sideRails: false, stickyBottom: false });
   });
 
   it('counts words: strips MDX syntax, halves CJK characters', () => {

@@ -194,6 +194,7 @@ AnvilWiki 是纯静态站点（`dist/`），可以部署到任何静态托管：
 | `PUBLIC_ADSTERRA_468x60`    | 可选 | Adsterra 468x60 Banner 的完整脚本 URL（文章末尾，768px 及以上）   |
 | `PUBLIC_ADSTERRA_NATIVE_HEIGHT` | 可选 | Native Banner 预留高度 px，`移动,桌面`，默认 `420,260` |
 | `PUBLIC_ADSTERRA_SANDBOX`   | 可选 | 默认开启 iframe sandbox；仅排查不出广告时设 `off`      |
+| `PUBLIC_AD_STICKY_BOTTOM`   | 可选 | Adsterra 底部固定横幅（728x90 / 手机 320x50，带关闭按钮）默认开启；设 `off` 关闭 |
 | `PUBLIC_ADSENSE_CLIENT`      | 可选 | AdSense Publisher ID（`ca-pub-XXXXXXXXXXXXXXXX`）      |
 | `PUBLIC_ADSENSE_SLOT_STICKY` | 可选 | Sticky 粘顶横幅 slot ID                                |
 | `PUBLIC_ADSENSE_SLOT_SIDEBAR`| 可选 | Sidebar 桌面端侧边栏 slot ID                           |
