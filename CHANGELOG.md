@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- **Consent pop-up, "Round 4"** (King David, 29 Dec 2026, `docs/consent.md`): three screens after the reference he supplied. Screen 1: "Welcome to <site>", "Learn more" with four questions and answers, a "List of partners" link, buttons "Manage options" and "Consent" (the "Do not consent" button is gone: refusing is "Manage options", then "Confirm choices"). Screen 2: each purpose has "View details" and a switch. Screen 3, new: "Confirm our vendors", one card per company the build really uses, with its privacy policy and a switch tied to its purpose. On every screen the text scrolls and the two buttons stay pinned, same size and colour. Stored values, who is asked, and what loads are unchanged. Umami event `consent-essential-only` is no longer sent; `consent-vendors-opened` is new.
+
 ### Fixed
 - **A site with its own Privacy page file could go live with ads on and a Privacy page saying "no cookies or ads"** (happened on a ported wiki, 28 Dec 2026). The advertising and "Your choices" text is now one component, `src/components/ads/AdPrivacy.astro`, used by `LegalContent` and to be rendered by any own Privacy page. The build fails when a provider is on and a Privacy page does not render it, does not name the network, or denies ads (`src/lib/ad-privacy.ts`, hooked into `astro.config.ts`; `tests/ad-privacy.test.ts`; `docs/ads.md`, "Privacy page").
 - `pnpm build` now runs `astro build --force`, so token-filled values (for example "Last verified" dates) never stay at a previous build's value when the MDX file is unchanged.

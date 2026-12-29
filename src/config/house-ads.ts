@@ -1,6 +1,6 @@
 /**
  * House banners — our own cookie-free banners, shown in the ad slots of a
- * visitor who chose "Do not consent" (or switched Advertising off), so the
+ * visitor who left the Advertising switch off, so the
  * slots are not left empty. They are plain links built by the page itself:
  * no ad network, no cookie, no request to another host.
  *
@@ -13,7 +13,7 @@
  *   image   optional picture from this site's own files ("/images/x.webp"),
  *           shown in slots at least 250px tall. Never a URL on another host.
  *
- * An empty list switches house banners off: after "Do not consent" the slots
+ * An empty list switches house banners off: after a refusal the slots
  * are then simply not shown.
  */
 import { site } from './site';

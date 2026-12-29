@@ -1,7 +1,8 @@
 ---
 /**
- * CookieConsent — the two-step consent pop-up that GATES ads and analytics
- * ("Round 3", King David, 28 Dec 2026).
+ * CookieConsent — the three-screen consent pop-up that GATES ads and analytics
+ * ("Round 4", King David, 29 Dec 2026; the layout follows the reference he
+ * supplied: welcome screen, "Manage your data", "Confirm our vendors").
  *
  * Who is asked: decided in BaseLayout's <head> from PUBLIC_CONSENT_MODE and the
  * visitor's country (src/lib/consent.ts): by default only visitors in the UK,
@@ -11,12 +12,19 @@
  *
  * The pop-up: centre of the screen, page dimmed and scroll locked, shown at
  * once on the first page view. Clicking outside and Escape do nothing. Focus
- * moves into it and Tab stays inside.
- *   Screen 1  "Do not consent" | "Consent", and "Manage options".
- *   Screen 2  one switch per purpose (advertising, audience measurement; both
- *             off by default), "Essential" always on; "Accept all" |
- *             "Confirm choices".
- * Only the purposes this site really has are listed (see `purposes`).
+ * moves into it and Tab stays inside. On every screen the text scrolls and the
+ * two buttons stay pinned at the bottom.
+ *   Screen 1  welcome: what is asked, "Learn more" (questions and answers),
+ *             "List of partners"; buttons "Manage options" | "Consent".
+ *   Screen 2  "Manage your data": one card per purpose with "View details" and
+ *             a switch (advertising, audience measurement; both off by
+ *             default), "Essential" always on, a link to the vendors;
+ *             buttons "Accept all" | "Confirm choices".
+ *   Screen 3  "Confirm our vendors": one card per company this build really
+ *             uses, with its privacy policy and a switch tied to its purpose;
+ *             same two buttons.
+ * To refuse: "Manage options", leave the switches off, "Confirm choices".
+ * Only the purposes and vendors this site really has are listed.
  *
  * The choice is stored in localStorage `aw-cookie-consent`:
  *   accepted = everything, declined = nothing, ads / stats = that one only.
@@ -25,12 +33,15 @@
  * asked. Taking away something that is already running reloads the page.
  *
  * Umami events (counters only, no personal data): consent-prompt-shown,
- * consent-accept-all, consent-essential-only, consent-manage-opened,
+ * consent-accept-all, consent-manage-opened, consent-vendors-opened,
  * consent-confirm-choices.
  *
  * Only rendered when something needs consent (see BaseLayout): no tracker env
  * = this component is not rendered = zero JS.
  */
+import { site } from '~/config/site';
+import { adsEnabled, resolveAdConfig } from '~/lib/ads';
+
 interface Props {
   labels: Record<string, string>;
   /** Which purposes exist on this site. A purpose that is off is not listed. */
@@ -38,7 +49,97 @@ interface Props {
   privacyHref?: string;
   privacyLabel?: string;
 }
-const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
+const { labels, purposes, privacyHref, privacyLabel } = Astro.props;
+
+// The companies this build really uses, read from the same settings as BaseLayout.
+const adConfig = resolveAdConfig(import.meta.env);
+const adsterraOn = adConfig.provider === 'adsterra' && adsEnabled(adConfig);
+const gaOn = !!import.meta.env.PUBLIC_GA_ID;
+const umamiOn = !!import.meta.env.PUBLIC_UMAMI_SRC && !!import.meta.env.PUBLIC_UMAMI_WEBSITE_ID;
+const partner = adsterraOn ? 'Adsterra' : 'Google AdSense';
+const t: Record<string, string> = Object.fromEntries(
+  Object.entries(labels).map(([key, text]) => [
+    key,
+    String(text ?? '')
+      .replaceAll('{partner}', partner)
+      .replaceAll('{site}', site.name),
+  ]),
+);
+
+interface Vendor {
+  name: string;
+  text: string;
+  href?: string;
+  external: boolean;
+  purpose: 'ads' | 'stats' | 'essential';
+}
+const vendors: Vendor[] = [];
+if (purposes.ads) {
+  vendors.push(
+    adsterraOn
+      ? {
+          name: 'Adsterra',
+          text: t.vendorAdsterra,
+          href: 'https://adsterra.com/privacy-policy/',
+          external: true,
+          purpose: 'ads',
+        }
+      : {
+          name: 'Google AdSense',
+          text: t.vendorAdsense,
+          href: 'https://policies.google.com/technologies/partner-sites',
+          external: true,
+          purpose: 'ads',
+        },
+  );
+}
+if (purposes.stats && gaOn) {
+  vendors.push({
+    name: 'Google Analytics',
+    text: t.vendorGa,
+    href: 'https://policies.google.com/privacy',
+    external: true,
+    purpose: 'stats',
+  });
+}
+if (purposes.stats && umamiOn) {
+  vendors.push({
+    name: 'Umami',
+    text: t.vendorUmami,
+    href: privacyHref,
+    external: false,
+    purpose: 'stats',
+  });
+}
+vendors.push({
+  name: 'Cloudflare',
+  text: t.vendorCloudflare,
+  href: 'https://www.cloudflare.com/privacypolicy/',
+  external: true,
+  purpose: 'essential',
+});
+const vendorGroups = [
+  { title: t.vendorsAds, list: vendors.filter((v) => v.purpose === 'ads') },
+  { title: t.vendorsStats, list: vendors.filter((v) => v.purpose === 'stats') },
+  { title: t.alwaysOn, list: vendors.filter((v) => v.purpose === 'essential') },
+].filter((g) => g.list.length > 0);
+
+const faq = [
+  [t.faqChangeQ, t.faqChangeA],
+  [t.faqRefuseQ, t.faqRefuseA],
+  [t.faqInterestQ, t.faqInterestA],
+  [t.faqAllQ, t.faqAllA],
+].filter(([question, answer]) => question && answer);
+
+const purposeCards = [
+  purposes.ads && { key: 'ads', title: t.adsTitle, text: t.adsText, details: t.adsDetails },
+  purposes.stats && {
+    key: 'stats',
+    title: t.statsTitle,
+    text: t.statsText,
+    details: t.statsDetails,
+  },
+].filter(Boolean) as { key: string; title: string; text: string; details: string }[];
 ---
 
 <div id="cookie-consent" hidden class="aw-consent" style="display:none">
@@ -49,120 +150,332 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
     class="aw-consent-box border border-border bg-card text-card-foreground"
     data-consent-dialog
   >
-    {/* Screen 1 */}
-    <div data-consent-view="1">
-      <p class="text-center text-[13px] font-bold text-muted-foreground">{t.kicker}</p>
-      <p id="cookie-consent-title" class="mb-3 mt-1 text-center text-[17px] font-bold leading-tight text-foreground">
-        {t.title}
-      </p>
-      {
-        purposes.ads && (
-          <div class="aw-consent-row">
-            <span class="aw-consent-ic bg-nav/15 text-nav">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
-              </svg>
-            </span>
-            <span>{t.rowAds}</span>
-          </div>
-        )
-      }
-      <div class="aw-consent-row">
-        <span class="aw-consent-ic bg-nav/15 text-nav">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="5" width="13" height="10" rx="1.5" />
-            <rect x="15" y="9" width="6" height="11" rx="1.5" />
-            <path d="M6 19h6" />
-          </svg>
-        </span>
-        <span>{t.rowDevice}</span>
-      </div>
-      <button type="button" class="aw-consent-more" data-consent-more aria-expanded="false" aria-controls="cookie-consent-more">
-        <span class="aw-consent-ic border border-border text-muted-foreground">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </span>
-        <span>{t.learnMore}</span>
-      </button>
-      <div id="cookie-consent-more" hidden>
+    {/* Screen 1: welcome */}
+    <div class="aw-consent-view" data-consent-view="1">
+      <div class="aw-consent-body" data-consent-body>
+        <p class="aw-consent-kicker">{t.kicker}</p>
+        <p id="cookie-consent-title" class="aw-consent-title text-foreground">{t.title}</p>
+        {
+          purposes.ads && (
+            <div class="aw-consent-row text-foreground">
+              <span class="aw-consent-ic bg-nav/15 text-nav">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+                </svg>
+              </span>
+              <span>{t.rowAds}</span>
+            </div>
+          )
+        }
+        <div class="aw-consent-row text-foreground">
+          <span class="aw-consent-ic bg-nav/15 text-nav">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="5" width="13" height="10" rx="1.5"></rect>
+              <rect x="15" y="9" width="6" height="11" rx="1.5"></rect>
+              <path d="M6 19h6"></path>
+            </svg>
+          </span>
+          <span>{t.rowDevice}</span>
+        </div>
+        <button
+          type="button"
+          class="aw-consent-row aw-consent-more text-foreground"
+          data-consent-more
+          aria-expanded="false"
+          aria-controls="cookie-consent-more"
+        >
+          <span class="aw-consent-ic border border-border text-muted-foreground">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path class="aw-consent-closed" d="M6 9l6 6 6-6"></path>
+              <path class="aw-consent-opened" d="M6 12h12"></path>
+            </svg>
+          </span>
+          <span>{t.learnMore}</span>
+        </button>
+        <div id="cookie-consent-more" class="aw-consent-faq bg-muted" hidden>
+          {
+            faq.map(([question, answer], i) => (
+              <div>
+                <button
+                  type="button"
+                  class="aw-consent-q text-foreground"
+                  data-consent-toggle={`cookie-consent-faq-${i}`}
+                  aria-expanded="false"
+                  aria-controls={`cookie-consent-faq-${i}`}
+                >
+                  <span class="aw-consent-dot" aria-hidden="true" />
+                  <span>{question}</span>
+                </button>
+                <p id={`cookie-consent-faq-${i}`} class="aw-consent-a" hidden>
+                  {answer}
+                </p>
+              </div>
+            ))
+          }
+        </div>
         <p class="aw-consent-p">
-          {t.more}
+          {t.partnersText}{' '}
+          <button type="button" class="aw-consent-inline text-foreground" data-consent-vendors
+            >{t.partnersLink}</button
+          >.
+        </p>
+        <p class="aw-consent-p">
+          {t.changeLater}
           {
             privacyHref && privacyLabel && (
-              <a href={privacyHref} class="text-foreground underline underline-offset-2">
-                {privacyLabel}
-              </a>
+              <>
+                {' '}
+                {/* prettier-ignore */}
+                <a href={privacyHref} class="text-foreground underline underline-offset-2">{privacyLabel}</a>
+              </>
             )
           }
         </p>
       </div>
-      <p class="aw-consent-p">{t.changeLater}</p>
-      <hr class="my-3 border-border" />
-      <div class="grid grid-cols-2 gap-2.5">
-        <button type="button" data-consent-decline class="btn-primary aw-consent-btn">{t.deny}</button>
-        <button type="button" data-consent-accept class="btn-primary aw-consent-btn">{t.allow}</button>
+      <div class="aw-consent-foot border-border">
+        <button type="button" data-consent-manage class="btn-primary aw-consent-btn"
+          >{t.manage}</button
+        >
+        <button type="button" data-consent-accept class="btn-primary aw-consent-btn"
+          >{t.allow}</button
+        >
       </div>
-      <button type="button" data-consent-manage class="aw-consent-link text-nav">{t.manage}</button>
     </div>
 
-    {/* Screen 2 */}
-    <div data-consent-view="2" hidden>
-      <div class="mb-1.5 grid grid-cols-[32px_1fr_32px] items-center">
-        <button type="button" data-consent-back aria-label={t.back} class="min-h-8 text-xl leading-none text-muted-foreground">
-          &larr;
+    {/* Screen 2: purposes */}
+    <div class="aw-consent-view" data-consent-view="2" hidden>
+      <div class="aw-consent-head">
+        <button
+          type="button"
+          data-consent-back
+          aria-label={t.back}
+          class="aw-consent-back text-muted-foreground"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M19 12H5M11 6l-6 6 6 6"></path>
+          </svg>
         </button>
-        <p class="text-center text-[13px] font-bold text-muted-foreground">{t.prefsKicker}</p>
+        <p class="aw-consent-kicker">{t.prefsKicker}</p>
         <span></span>
       </div>
-      <p class="mb-2 text-center text-[17px] font-bold leading-tight text-foreground">{t.prefsTitle}</p>
-      <p class="aw-consent-p">{t.prefsIntro}</p>
-      <div class="aw-consent-sec bg-muted text-muted-foreground">{t.purposes}</div>
-      {
-        purposes.ads && (
-          <div class="aw-consent-card border border-border">
-            <p class="text-sm font-bold text-foreground">{t.adsTitle}</p>
-            <p class="mt-1 text-[12.5px] leading-snug text-muted-foreground">{t.adsText}</p>
-            <div class="aw-consent-tog text-foreground">
-              <span>{t.switchLabel}</span>
-              <button type="button" role="switch" aria-checked="false" aria-label={t.adsTitle} class="aw-consent-sw" data-consent-switch="ads" />
+      <div class="aw-consent-body" data-consent-body>
+        <p class="aw-consent-title text-foreground">{t.prefsTitle}</p>
+        <p class="aw-consent-p">{t.prefsIntro}</p>
+        <div class="aw-consent-sec bg-muted text-muted-foreground">{t.purposes}</div>
+        {
+          purposeCards.map((card) => (
+            <div class="aw-consent-card border border-border">
+              <p class="aw-consent-name text-foreground">{card.title}</p>
+              <p class="aw-consent-desc">{card.text}</p>
+              <p id={`cookie-consent-details-${card.key}`} class="aw-consent-desc" hidden>
+                {card.details}
+              </p>
+              <button
+                type="button"
+                class="aw-consent-details text-nav"
+                data-consent-toggle={`cookie-consent-details-${card.key}`}
+                aria-expanded="false"
+                aria-controls={`cookie-consent-details-${card.key}`}
+              >
+                {t.viewDetails}
+              </button>
+              <div class="aw-consent-tog text-foreground">
+                <span>{t.switchLabel}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label={card.title}
+                  class="aw-consent-sw"
+                  data-consent-switch={card.key}
+                />
+              </div>
             </div>
+          ))
+        }
+        <div class="aw-consent-sec bg-muted text-muted-foreground">{t.alwaysOn}</div>
+        <div class="aw-consent-card border border-border">
+          <p class="aw-consent-name text-foreground">{t.essentialTitle}</p>
+          <p class="aw-consent-desc">{t.essentialText}</p>
+          <p id="cookie-consent-details-essential" class="aw-consent-desc" hidden>
+            {t.essentialDetails}
+          </p>
+          <button
+            type="button"
+            class="aw-consent-details text-nav"
+            data-consent-toggle="cookie-consent-details-essential"
+            aria-expanded="false"
+            aria-controls="cookie-consent-details-essential"
+          >
+            {t.viewDetails}
+          </button>
+          <div class="aw-consent-tog text-foreground">
+            <span>{t.alwaysActive}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked="true"
+              aria-label={t.essentialTitle}
+              class="aw-consent-sw"
+              disabled></button>
           </div>
-        )
-      }
-      {
-        purposes.stats && (
-          <div class="aw-consent-card border border-border">
-            <p class="text-sm font-bold text-foreground">{t.statsTitle}</p>
-            <p class="mt-1 text-[12.5px] leading-snug text-muted-foreground">{t.statsText}</p>
-            <div class="aw-consent-tog text-foreground">
-              <span>{t.switchLabel}</span>
-              <button type="button" role="switch" aria-checked="false" aria-label={t.statsTitle} class="aw-consent-sw" data-consent-switch="stats" />
-            </div>
-          </div>
-        )
-      }
-      <div class="aw-consent-sec bg-muted text-muted-foreground">{t.alwaysOn}</div>
-      <div class="aw-consent-card border border-border">
-        <p class="text-sm font-bold text-foreground">{t.essentialTitle}</p>
-        <p class="mt-1 text-[12.5px] leading-snug text-muted-foreground">{t.essentialText}</p>
-        <div class="aw-consent-tog text-foreground">
-          <span>{t.alwaysActive}</span>
-          <button type="button" role="switch" aria-checked="true" aria-label={t.essentialTitle} class="aw-consent-sw" disabled />
         </div>
+        <button type="button" class="aw-consent-link text-nav" data-consent-vendors
+          >{t.vendorsKicker}</button
+        >
       </div>
-      <hr class="my-3 border-border" />
-      <div class="grid grid-cols-2 gap-2.5">
-        <button type="button" data-consent-accept-all class="btn-primary aw-consent-btn">{t.acceptAll}</button>
-        <button type="button" data-consent-confirm class="btn-primary aw-consent-btn">{t.confirm}</button>
+      <div class="aw-consent-foot border-border">
+        <button type="button" data-consent-accept-all class="btn-primary aw-consent-btn"
+          >{t.acceptAll}</button
+        >
+        <button type="button" data-consent-confirm class="btn-primary aw-consent-btn"
+          >{t.confirm}</button
+        >
+      </div>
+    </div>
+
+    {/* Screen 3: vendors */}
+    <div class="aw-consent-view" data-consent-view="3" hidden>
+      <div class="aw-consent-head">
+        <button
+          type="button"
+          data-consent-back
+          aria-label={t.back}
+          class="aw-consent-back text-muted-foreground"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M19 12H5M11 6l-6 6 6 6"></path>
+          </svg>
+        </button>
+        <p class="aw-consent-kicker">{t.vendorsKicker}</p>
+        <span></span>
+      </div>
+      <div class="aw-consent-body" data-consent-body>
+        <p class="aw-consent-title text-foreground">{t.vendorsTitle}</p>
+        <p class="aw-consent-p">{t.vendorsIntro}</p>
+        {
+          vendorGroups.map((group) => (
+            <>
+              <div class="aw-consent-sec bg-muted text-muted-foreground">{group.title}</div>
+              {group.list.map((vendor) => (
+                <div
+                  class="aw-consent-card border border-border"
+                  data-consent-vendor-card={vendor.name}
+                >
+                  <p class="aw-consent-name text-foreground">{vendor.name}</p>
+                  <p class="aw-consent-desc">{vendor.text}</p>
+                  {vendor.href && (
+                    <a
+                      href={vendor.href}
+                      class="aw-consent-details text-nav"
+                      {...(vendor.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                    >
+                      {t.vendorPolicy}
+                      {vendor.external && (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+                        </svg>
+                      )}
+                    </a>
+                  )}
+                  {vendor.purpose === 'essential' ? (
+                    <div class="aw-consent-tog text-foreground">
+                      <span>{t.alwaysActive}</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked="true"
+                        aria-label={vendor.name}
+                        class="aw-consent-sw"
+                        disabled
+                      />
+                    </div>
+                  ) : (
+                    <div class="aw-consent-tog text-foreground">
+                      <span>{t.switchLabel}</span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked="false"
+                        aria-label={vendor.name}
+                        class="aw-consent-sw"
+                        data-consent-vendor={vendor.purpose}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </>
+          ))
+        }
+      </div>
+      <div class="aw-consent-foot border-border">
+        <button type="button" data-consent-accept-all class="btn-primary aw-consent-btn"
+          >{t.acceptAll}</button
+        >
+        <button type="button" data-consent-confirm class="btn-primary aw-consent-btn"
+          >{t.confirm}</button
+        >
       </div>
     </div>
   </div>
 </div>
 
 <p class="py-3 text-center text-xs text-muted-foreground">
-  <button type="button" data-consent-open class="underline underline-offset-2 hover:text-foreground">
+  <button
+    type="button"
+    data-consent-open
+    class="underline underline-offset-2 hover:text-foreground"
+  >
     {t.settings}
   </button>
 </p>
@@ -182,13 +495,16 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
   .aw-consent.in {
     opacity: 1;
   }
+  /* The box never scrolls: each screen is a column whose middle part scrolls,
+     so the two buttons stay in view. */
   .aw-consent-box {
+    display: flex;
+    flex-direction: column;
     width: 100%;
-    max-width: 26rem;
+    max-width: 30rem;
     max-height: 96%;
-    overflow-y: auto;
+    overflow: hidden;
     border-radius: 14px;
-    padding: 16px 16px 14px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
     transform: scale(0.96);
     transition: transform 0.18s ease-out;
@@ -196,21 +512,81 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
   .aw-consent.in .aw-consent-box {
     transform: scale(1);
   }
-  .aw-consent-row,
-  .aw-consent-more {
+  .aw-consent-view {
     display: flex;
-    gap: 10px;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .aw-consent [hidden] {
+    display: none;
+  }
+  .aw-consent-head {
+    flex: none;
+    display: grid;
+    grid-template-columns: 36px 1fr 36px;
     align-items: center;
-    margin: 0 0 10px;
-    font-size: 13.5px;
-    font-weight: 700;
+    padding: 10px 10px 0;
+  }
+  .aw-consent-head .aw-consent-kicker {
+    margin: 0;
+  }
+  .aw-consent-back {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+  }
+  .aw-consent-back svg {
+    width: 20px;
+    height: 20px;
+  }
+  .aw-consent-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 18px 20px 6px;
+  }
+  .aw-consent-head + .aw-consent-body {
+    padding-top: 8px;
+  }
+  .aw-consent-foot {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    border-top-width: 1px;
+    border-top-style: solid;
+    padding: 12px 20px 14px;
+  }
+  .aw-consent-kicker {
+    margin: 0 0 6px;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: hsl(var(--muted-foreground));
+  }
+  .aw-consent-title {
+    margin: 0 0 14px;
+    text-align: center;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .aw-consent-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    margin: 0 0 12px;
+    font-size: 14px;
+    font-weight: 600;
     line-height: 1.3;
     text-align: left;
   }
   .aw-consent-more {
     width: 100%;
-    min-height: 32px;
-    font-weight: 400;
+    min-height: 36px;
   }
   .aw-consent-ic {
     flex: none;
@@ -219,52 +595,119 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    transition: transform 0.18s ease-out;
   }
   .aw-consent-ic svg {
     width: 16px;
     height: 16px;
   }
-  .aw-consent-more[aria-expanded='true'] .aw-consent-ic {
-    transform: rotate(180deg);
+  .aw-consent-more .aw-consent-opened,
+  .aw-consent-more[aria-expanded='true'] .aw-consent-closed {
+    display: none;
   }
-  .aw-consent-p {
-    margin: 0 0 8px;
-    font-size: 12.5px;
+  .aw-consent-more[aria-expanded='true'] .aw-consent-opened {
+    display: inline;
+  }
+  /* The questions under "Learn more": a band across the whole pop-up. */
+  .aw-consent-faq {
+    margin: 0 -20px 12px;
+    padding: 6px 20px;
+  }
+  .aw-consent-q {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    font-size: 14.5px;
+    line-height: 1.3;
+    text-align: left;
+  }
+  .aw-consent-dot {
+    flex: none;
+    width: 30px;
+    display: grid;
+    place-items: center;
+  }
+  .aw-consent-dot::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: hsl(var(--muted-foreground));
+  }
+  .aw-consent-a {
+    margin: 0 0 8px 44px;
+    font-size: 13px;
     line-height: 1.45;
     color: hsl(var(--muted-foreground));
+  }
+  .aw-consent-p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: hsl(var(--muted-foreground));
+  }
+  .aw-consent-inline {
+    display: inline;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .aw-consent-btn {
     min-height: 44px;
     border-radius: 999px;
     padding: 8px 10px;
-    font-size: 14px;
+    font-size: 15px;
   }
   .aw-consent-link {
     display: block;
-    min-height: 36px;
-    margin: 10px auto 0;
+    min-height: 40px;
+    margin: 4px auto 6px;
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .aw-consent-sec {
     margin: 10px 0 8px;
-    padding: 7px 10px;
+    padding: 7px 14px;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .aw-consent-card {
     margin: 0 0 8px;
     border-radius: 8px;
-    padding: 10px 12px;
+    padding: 14px 14px 12px;
+  }
+  .aw-consent-name {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .aw-consent-desc {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: hsl(var(--muted-foreground));
+  }
+  .aw-consent-details {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    margin-top: 2px;
+    font-size: 13px;
+  }
+  .aw-consent-details svg {
+    width: 14px;
+    height: 14px;
   }
   .aw-consent-tog {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-top: 8px;
+    margin-top: 6px;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .aw-consent-sw {
     position: relative;
@@ -304,10 +747,31 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
   html.aw-consent-open {
     overflow: hidden;
   }
+  @media (max-width: 400px) {
+    .aw-consent-body {
+      padding-left: 14px;
+      padding-right: 14px;
+    }
+    .aw-consent-faq {
+      margin-left: -14px;
+      margin-right: -14px;
+      padding-left: 14px;
+      padding-right: 14px;
+    }
+    .aw-consent-foot {
+      gap: 8px;
+      padding: 10px 14px 12px;
+    }
+    .aw-consent-title {
+      font-size: 17px;
+    }
+    .aw-consent-btn {
+      font-size: 14px;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .aw-consent,
     .aw-consent-box,
-    .aw-consent-ic,
     .aw-consent-sw,
     .aw-consent-sw::after {
       transition: none;
@@ -336,9 +800,19 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
     if (!wrap || !dialog) return;
     const q = <T extends HTMLElement>(sel: string) => wrap.querySelector<T>(sel);
     const views = Array.from(wrap.querySelectorAll<HTMLElement>('[data-consent-view]'));
-    const switches = Array.from(
-      wrap.querySelectorAll<HTMLButtonElement>('[data-consent-switch]'),
+    const switches = Array.from(wrap.querySelectorAll<HTMLButtonElement>('[data-consent-switch]'));
+    // A vendor's switch on screen 3 is the same choice as its purpose's switch on screen 2.
+    const vendorSwitches = Array.from(
+      wrap.querySelectorAll<HTMLButtonElement>('[data-consent-vendor]'),
     );
+    const setPurpose = (name: string | undefined, on: boolean) => {
+      for (const sw of switches) {
+        if (sw.dataset.consentSwitch === name) sw.setAttribute('aria-checked', String(on));
+      }
+      for (const sw of vendorSwitches) {
+        if (sw.dataset.consentVendor === name) sw.setAttribute('aria-checked', String(on));
+      }
+    };
     const ALL: Choice = { ads: true, stats: true };
     const NONE: Choice = { ads: false, stats: false };
 
@@ -369,13 +843,23 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
       }
     };
 
-    const show = (n: string) => {
-      for (const v of views) v.hidden = v.dataset.consentView !== n;
-      dialog.scrollTop = 0;
-      (n === '1'
-        ? q<HTMLElement>('[data-consent-accept]')
-        : q<HTMLElement>('[data-consent-back]')
-      )?.focus();
+    // Screens: 1 welcome, 2 purposes, 3 vendors. "Back" returns to where the visitor came from.
+    let current = '1';
+    const trail: string[] = [];
+    const show = (n: string, back = false) => {
+      if (!back && n !== current) trail.push(current);
+      current = n;
+      for (const v of views) {
+        v.hidden = v.dataset.consentView !== n;
+        if (!v.hidden) {
+          const body = v.querySelector<HTMLElement>('[data-consent-body]');
+          if (body) body.scrollTop = 0;
+          (n === '1'
+            ? v.querySelector<HTMLElement>('[data-consent-accept]')
+            : v.querySelector<HTMLElement>('[data-consent-back]')
+          )?.focus();
+        }
+      }
     };
 
     // Keep Tab inside the pop-up while it is open. Escape is not handled on purpose.
@@ -412,14 +896,15 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
       lastFocus = document.activeElement;
       // The switches show the current state: the stored choice, or what is running now.
       const now = read() ?? window.__awGranted ?? NONE;
-      for (const sw of switches) {
-        sw.setAttribute('aria-checked', String(!!now[sw.dataset.consentSwitch as keyof Choice]));
-      }
+      setPurpose('ads', now.ads);
+      setPurpose('stats', now.stats);
+      trail.length = 0;
+      current = '1';
       wrap.hidden = false;
       wrap.style.display = 'flex';
       document.documentElement.classList.add('aw-consent-open');
       document.addEventListener('keydown', trap, true);
-      show('1');
+      show('1', true);
       // Next frame, so the fade and scale run (they are off under prefers-reduced-motion).
       requestAnimationFrame(() => wrap.classList.add('in'));
     };
@@ -440,32 +925,47 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
 
     for (const sw of switches) {
       sw.addEventListener('click', () =>
-        sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true')),
+        setPurpose(sw.dataset.consentSwitch, sw.getAttribute('aria-checked') !== 'true'),
       );
     }
-    const more = q<HTMLButtonElement>('[data-consent-more]');
-    more?.addEventListener('click', () => {
-      const text = document.getElementById('cookie-consent-more');
-      const on = more.getAttribute('aria-expanded') !== 'true';
-      more.setAttribute('aria-expanded', String(on));
-      if (text) text.hidden = !on;
-    });
+    for (const sw of vendorSwitches) {
+      sw.addEventListener('click', () =>
+        setPurpose(sw.dataset.consentVendor, sw.getAttribute('aria-checked') !== 'true'),
+      );
+    }
+    // "Learn more", its questions and "View details": each button shows or hides one block.
+    const toggles = Array.from(
+      wrap.querySelectorAll<HTMLButtonElement>('[data-consent-more],[data-consent-toggle]'),
+    );
+    for (const btn of toggles) {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.getAttribute('aria-controls') ?? '');
+        const on = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', String(on));
+        if (target) target.hidden = !on;
+      });
+    }
     const acceptAll = () => {
       window.__awTrack?.('consent-accept-all');
       apply(ALL);
     };
+    const all = (sel: string) => Array.from(wrap.querySelectorAll<HTMLElement>(sel));
     q('[data-consent-accept]')?.addEventListener('click', acceptAll);
-    q('[data-consent-accept-all]')?.addEventListener('click', acceptAll);
-    q('[data-consent-decline]')?.addEventListener('click', () => {
-      window.__awTrack?.('consent-essential-only');
-      apply(NONE);
-    });
+    for (const b of all('[data-consent-accept-all]')) b.addEventListener('click', acceptAll);
     q('[data-consent-manage]')?.addEventListener('click', () => {
       window.__awTrack?.('consent-manage-opened');
       show('2');
     });
-    q('[data-consent-back]')?.addEventListener('click', () => show('1'));
-    q('[data-consent-confirm]')?.addEventListener('click', () => {
+    for (const b of all('[data-consent-vendors]')) {
+      b.addEventListener('click', () => {
+        window.__awTrack?.('consent-vendors-opened');
+        show('3');
+      });
+    }
+    for (const b of all('[data-consent-back]')) {
+      b.addEventListener('click', () => show(trail.pop() ?? '1', true));
+    }
+    const confirm = () => {
       const on = (name: string) =>
         switches.find((s) => s.dataset.consentSwitch === name)?.getAttribute('aria-checked') ===
         'true';
@@ -475,7 +975,8 @@ const { labels: t, purposes, privacyHref, privacyLabel } = Astro.props;
         stats: choice.stats ? 'on' : 'off',
       });
       apply(choice);
-    });
+    };
+    for (const b of all('[data-consent-confirm]')) b.addEventListener('click', confirm);
     document
       .querySelectorAll('[data-consent-open]')
       .forEach((b) => b.addEventListener('click', open));

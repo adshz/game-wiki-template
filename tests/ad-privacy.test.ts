@@ -24,7 +24,7 @@ const good = (provider = 'adsterra') => `
   <h2>Advertising and cookies</h2>
   <p>This site shows ads served by ${provider === 'adsterra' ? 'Adsterra' : 'Google AdSense'}.</p>
   <h2 ${AD_PRIVACY_MARKER}="${provider}">Your choices</h2>
-  <ul><li>With "Do not consent" no ad is loaded and nothing is requested from an advertising company.
+  <ul><li>With the Advertising switch off no ad is loaded and nothing is requested from an advertising company.
   The ad spaces may then show our own banners: plain links that use no cookies and contact no other site.</li></ul>`;
 
 describe('privacyPageProblems', () => {
