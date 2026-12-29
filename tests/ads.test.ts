@@ -420,6 +420,32 @@ describe('in-content anchors', () => {
   });
 });
 
+describe('article row reserves the sidebar column', () => {
+  // The sidebar column follows the article in the HTML. On a long page over a
+  // slow connection the article is painted before the column is parsed; unless
+  // the row already holds the column's track, the article jumps when it arrives.
+  const src = fs.readFileSync(
+    path.resolve(__dirname, '..', 'src/components/article/ArticlePage.astro'),
+    'utf8',
+  );
+  const rem = (cls: string) => Number(cls.replace(/^.*w-/, '')) / 4;
+
+  it('is a grid from lg, with one fixed track per sidebar width', () => {
+    const row = src.match(/<div class="([^"]*)">\s*<article /)?.[1] ?? '';
+    const column = src.match(/class:list=\{\['(hidden w-\d+ shrink-0 xl:w-\d+)'/)?.[1] ?? '';
+    expect(row, 'row that wraps <article>').toContain('lg:grid');
+    const [lgW, xlW] = [column.match(/\bw-\d+/)?.[0] ?? '', column.match(/xl:w-\d+/)?.[0] ?? ''];
+    expect(lgW && xlW, 'sidebar column widths').toBeTruthy();
+    // Same widths in both places: w-56 = 14rem, xl:w-64 = 16rem.
+    expect(row).toContain(`lg:grid-cols-[minmax(0,1fr)_${rem(lgW)}rem]`);
+    expect(row).toContain(`xl:grid-cols-[minmax(0,1fr)_${rem(xlW)}rem]`);
+  });
+
+  it('keeps the column after the article (the track-fit script reads previousElementSibling)', () => {
+    expect(src.indexOf('</article>')).toBeLessThan(src.indexOf("'hidden w-56 shrink-0 xl:w-64'"));
+  });
+});
+
 describe('forbidden formats stay out of the code base', () => {
   // Hard rule: no Popunder, Smartlink / Direct Link, Interstitial, Social Bar
   // or anti-adblock code. This guards the shipped code (components + client
