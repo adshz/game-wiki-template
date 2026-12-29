@@ -100,15 +100,15 @@ const { mode: consentMode } = resolveConsentMode(import.meta.env.PUBLIC_CONSENT_
       <ul>
         {adsOn && (
           <li>
-            <strong>Advertising</strong>: with "Do not consent", or with the Advertising switch off,
-            no ad is loaded and nothing is requested from an advertising company.
+            <strong>Advertising</strong>: with the Advertising switch off under "Manage
+            options", no ad is loaded and nothing is requested from an advertising company.
             {adsterraOn &&
               ' The ad spaces may then show our own banners: plain links to our pages that use no cookies and contact no other site.'}
           </li>
         )}
         {(gaOn || umamiOn) && (
           <li>
-            <strong>Audience measurement</strong>: with "Do not consent", or with this switch off,{' '}
+            <strong>Audience measurement</strong>: with this switch off,{' '}
             {gaOn ? 'Google Analytics is not loaded' : 'your page views are not counted'}
             {gaOn && umamiOn ? ' and your page views are not counted by Umami' : ''}.
           </li>

@@ -28,11 +28,15 @@ A stored answer always wins: once a visitor has chosen, the mode and the country
 
 ## The pop-up
 
-Centre of the screen, page dimmed and scroll locked, shown at once on the first page view. Clicking outside and Escape do nothing. Focus moves into it and Tab stays inside. Fits a 360px screen. Fade and scale in 180ms, off under `prefers-reduced-motion`. Light and dark follow the site theme.
+Design: "Round 4", King David, 29 Dec 2026. The layout follows the reference he supplied (a three-screen consent window); it replaces the two-step "Round 3" pop-up of 28 Dec.
 
-**Screen 1.** "Welcome", "This site asks for consent to use your data", what is asked for, a "Learn more" line, then two equal buttons: **Do not consent** and **Consent**. Below them: **Manage options**.
+Centre of the screen, page dimmed and scroll locked, shown at once on the first page view. Clicking outside and Escape do nothing. Focus moves into it and Tab stays inside. Fits a 360px screen. On every screen the text scrolls and the two buttons stay pinned at the bottom, both filled, same size and colour. Fade and scale in 180ms, off under `prefers-reduced-motion`. Light and dark follow the site theme.
 
-**Screen 2 (Manage options).** One card per purpose, each with its own switch, off by default:
+**Screen 1 (welcome).** "Welcome to <site>", "<site> asks for your consent to use your personal data for the following purposes:", what is asked for, then "Learn more": it opens four questions, each of which opens its answer (how to change the choice, what happens without consent, legitimate interest, whether everything must be accepted). Below: a paragraph with a "List of partners" link (opens screen 3) and how to withdraw consent. Buttons: **Manage options** and **Consent**.
+
+There is no "Do not consent" button on screen 1 (the reference has none). To refuse: **Manage options**, leave the switches off, **Confirm choices**. The second question under "Learn more" says so. Regulators in the UK and the EU expect refusing to be as easy as accepting on the first screen; this layout takes two clicks, and that is King David's call.
+
+**Screen 2 (Manage your data).** One card per purpose, each with "View details" (opens a longer text) and its own switch, off by default:
 
 | Purpose | Listed when | What the switch controls |
 | --- | --- | --- |
@@ -40,14 +44,17 @@ Centre of the screen, page dimmed and scroll locked, shown at once on the first 
 | Audience measurement | `PUBLIC_GA_ID` is set, or Umami is set (below) | Google Analytics loading; Umami page views |
 | Essential | always | nothing: always on, switch disabled |
 
-Buttons: **Accept all** and **Confirm choices**.
+Then a "Vendor preferences" link. Buttons: **Accept all** and **Confirm choices**.
 
-The pop-up names only what the build really uses: the ad network that is on, Umami if set, Google Analytics if set, and Cloudflare under "Essential". A purpose the site does not have is not listed.
+**Screen 3 (Confirm our vendors).** One card per company the build really uses: the ad network, Google Analytics and Umami if set, and Cloudflare (always active). Each has a line on what it does, its privacy policy, and a switch. A vendor's switch is the same choice as its purpose's switch: changing one changes the other. Same two buttons. The back arrow returns to the screen the visitor came from.
+
+The list is short on purpose. The reference window lists some 200 companies because it belongs to an ad system that sells each ad space by auction to many buyers under the IAB's TCF rules, and must name every one. Our sites load one ad network; we do not know, and do not claim to control, the advertisers behind it, so the card says "with its advertising partners" and links its policy.
+
+The pop-up names only what the build really uses. A purpose or vendor the site does not have is not listed.
 
 | Visitor's action | Stored as | Result |
 | --- | --- | --- |
 | Consent, or Accept all | `accepted` | ads and analytics load |
-| Do not consent | `declined` | nothing loads from any ad or analytics host |
 | Confirm choices | `accepted`, `ads`, `stats` or `declined`, by the switches | only what is switched on loads |
 
 The answer is kept in the browser (`localStorage`, key `aw-cookie-consent`). Once answered, the pop-up does not come back.
@@ -89,8 +96,8 @@ Events sent to Umami, for measuring the consent test. They are counters with no 
 | `consent-region` | every page view | `group`: `uk-eea-ch`, `rest` or `unknown`; `mode` |
 | `consent-prompt-shown` | the pop-up opens by itself | |
 | `consent-accept-all` | Consent, or Accept all | |
-| `consent-essential-only` | Do not consent | |
 | `consent-manage-opened` | Manage options | |
+| `consent-vendors-opened` | List of partners, or Vendor preferences | |
 | `consent-confirm-choices` | Confirm choices | `ads`: `on` / `off`; `stats`: `on` / `off` |
 | `ad-slot-drawn` | an ad unit showed a creative | `slot`, `format` |
 
@@ -100,4 +107,4 @@ The Privacy page gets a "Your choices" section written from the build's own sett
 
 ## Checking it
 
-`pnpm check-ads` builds the three modes and drives headless Chrome with every outside request blocked: visitors from the US, Germany, the UK, Switzerland, an unknown country and a browser with Global Privacy Control against `region`; a US visitor against `all`; a German visitor against `none`; the pop-up's focus, Tab, Escape and 360px behaviour; each purpose switch; house banners and CLS after a refusal; Umami page views only after the purpose is allowed. `tests/consent.test.ts` covers the rules, the Worker and the house banner list.
+`pnpm check-ads` builds the three modes and drives headless Chrome with every outside request blocked: visitors from the US, Germany, the UK, Switzerland, an unknown country and a browser with Global Privacy Control against `region`; a US visitor against `all`; a German visitor against `none`; the pop-up's focus, Tab, Escape and 360px behaviour; the pinned button pairs, "Learn more", the vendor screen; each purpose switch; house banners and CLS after a refusal; Umami page views only after the purpose is allowed. `tests/consent.test.ts` covers the rules, the Worker and the house banner list.

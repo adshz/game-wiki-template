@@ -301,3 +301,16 @@ King David liked the bottom sticky ad on taskbarhero.wiki and asked for one on o
 **62. Side rails need 840px of height while the sticky is on** (was 740px): 96px offset + 620px rail + 119px bar, so a rail never reaches the bar. With the sticky off the limit is 740px as before.
 
 **63. `check-ads` no longer counts one shift that is not an ad effect:** on a wide screen the article is centred until the parser reaches the table-of-contents column after it, then moves sideways. It happens with ads off too and made the "component page, CLS 0" check fail at random (CI on 28 Dec). Only a purely sideways move of the article element alone is skipped. The shift itself is still there for readers on slow parses; fixing it means changing the article page's layout, which is a separate change.
+
+## Consent pop-up, Round 4 (29 Dec 2026)
+
+**64. Screen 1 has "Manage options" and "Consent" only, as in King David's reference.** This replaces decision 53 ("Do not consent" next to "Consent"). Refusing is now two clicks: "Manage options", then "Confirm choices" with the switches off. Alternative kept in mind: a third "Do not consent" button, which UK and EU regulators prefer; not in the reference, so not built.
+
+**65. The vendor screen lists only companies the build really loads** (the ad network, Google Analytics, Umami, Cloudflare), not the 200-company list of the reference. That list belongs to an auction-based ad system under the IAB's TCF rules; switches for companies we never contact would do nothing and would mislead.
+
+**66. A vendor's switch and its purpose's switch are one choice.** The stored value stays `accepted` / `ads` / `stats` / `declined`, so nothing else in the template changes.
+
+**67. The "legitimate interest" question stays in "Learn more", answered truthfully:** this site does not use it; everything that needs consent is off until switched on.
+
+**68. Colours come from the site theme,** not the reference's blue: both buttons of a pair use the same primary button colour.
+

@@ -35,7 +35,7 @@
  *                           from different countries (the aw-geo cookie the
  *                           Worker sets); the pop-up's keyboard and 360px
  *                           behaviour; the purposes and their switches; house
- *                           banners after "Do not consent"; Umami page views
+ *                           banners after a refusal; Umami page views
  *                           only once audience measurement is allowed
  *
  * Chrome: set CHROME_PATH, or have Google Chrome / Chromium installed.
@@ -620,6 +620,19 @@ function serve(dir: string): Promise<http.Server> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Refuse everything the way a visitor does: "Manage options", switches left off, "Confirm choices". */
+async function refuse(page: Page) {
+  await page.click('[data-consent-manage]');
+  await page.evaluate(() => {
+    for (const sw of Array.from(
+      document.querySelectorAll('#cookie-consent [data-consent-switch]'),
+    )) {
+      if (sw.getAttribute('aria-checked') === 'true') (sw as HTMLElement).click();
+    }
+  });
+  await page.click('[data-consent-view="2"] [data-consent-confirm]');
+}
+
 interface Session {
   page: Page;
   external: string[];
@@ -854,10 +867,7 @@ async function consentChecks(browser: Browser, origin: string) {
     await sleep(300);
     st = await state(s.page);
     check(st.open, '"Cookie settings" reopens the pop-up for a visitor who was never asked');
-    await Promise.all([
-      s.page.waitForNavigation({ waitUntil: 'networkidle0' }),
-      s.page.click('[data-consent-decline]'),
-    ]);
+    await Promise.all([s.page.waitForNavigation({ waitUntil: 'networkidle0' }), refuse(s.page)]);
     await sleep(400);
     const afterReload = s.external.length;
     await scrollThrough(s.page);
@@ -909,19 +919,59 @@ async function consentChecks(browser: Browser, origin: string) {
       st.open && st.focusInside,
       `${name}: Escape and a click outside do nothing; Tab stays inside the pop-up`,
     );
-    const labels = await s.page.evaluate(() =>
-      ['[data-consent-decline]', '[data-consent-accept]', '[data-consent-manage]'].map((sel) => {
-        const el = document.querySelector<HTMLElement>(sel)!;
-        const r = el.getBoundingClientRect();
-        return { text: el.textContent!.trim(), w: Math.round(r.width), h: Math.round(r.height) };
-      }),
-    );
+    // The pointer is moved away first: a hovered button has its hover colour.
+    const pair = async (view: string, sels: string[]) => {
+      await s.page.mouse.move(1, 1);
+      await sleep(250);
+      return measure(view, sels);
+    };
+    const measure = (view: string, sels: string[]) =>
+      s.page.evaluate(
+        (v, list) =>
+          list.map((sel) => {
+            const el = document.querySelector<HTMLElement>(`[data-consent-view="${v}"] ${sel}`)!;
+            const r = el.getBoundingClientRect();
+            return {
+              text: el.textContent!.trim(),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+              top: Math.round(r.top),
+              bg: getComputedStyle(el).backgroundColor,
+              inView: r.top >= 0 && r.bottom <= window.innerHeight,
+            };
+          }),
+        view,
+        sels,
+      );
+    const sameLook = (l: Awaited<ReturnType<typeof pair>>) =>
+      l[0].w === l[1].w &&
+      l[0].h === l[1].h &&
+      l[0].top === l[1].top &&
+      l[0].bg === l[1].bg &&
+      l.every((b) => b.inView);
+    const labels = await pair('1', ['[data-consent-manage]', '[data-consent-accept]']);
     check(
-      labels.map((l) => l.text).join('|') === 'Do not consent|Consent|Manage options' &&
-        labels[0].w === labels[1].w &&
-        labels[0].h === labels[1].h,
-      `${name}: "Do not consent" and "Consent" are the same size, "Manage options" below`,
+      labels.map((l) => l.text).join('|') === 'Manage options|Consent' && sameLook(labels),
+      `${name}: "Manage options" and "Consent" side by side, same size and colour, in view`,
       JSON.stringify(labels),
+    );
+    // "Learn more" opens the questions; a question opens its answer.
+    await s.page.click('[data-consent-more]');
+    await s.page.click('#cookie-consent-more [data-consent-toggle]');
+    const learn = await s.page.evaluate(() => ({
+      questions: Array.from(
+        document.querySelectorAll('#cookie-consent-more [data-consent-toggle]'),
+      ).filter((el) => el.getClientRects().length > 0).length,
+      answers: Array.from(document.querySelectorAll('#cookie-consent-more p')).filter(
+        (el) => el.getClientRects().length > 0,
+      ).length,
+    }));
+    st = await state(s.page);
+    const stillPinned = await pair('1', ['[data-consent-manage]', '[data-consent-accept]']);
+    check(
+      learn.questions === 4 && learn.answers === 1 && st.fits && sameLook(stillPinned),
+      `${name}: "Learn more" lists four questions, one answer opens, the buttons stay pinned`,
+      JSON.stringify(learn),
     );
     await s.page.click('[data-consent-manage]');
     await sleep(250);
@@ -932,22 +982,52 @@ async function consentChecks(browser: Browser, origin: string) {
           (el) =>
             `${el.getAttribute('aria-label')}:${el.getAttribute('aria-checked')}${(el as HTMLButtonElement).disabled ? ':fixed' : ''}`,
         ),
-      buttons: ['[data-consent-accept-all]', '[data-consent-confirm]'].map((sel) =>
-        document.querySelector(sel)!.textContent!.trim(),
-      ),
+      details: Array.from(
+        document.querySelectorAll('[data-consent-view="2"] [data-consent-toggle]'),
+      ).length,
     }));
+    const footer2 = await pair('2', ['[data-consent-accept-all]', '[data-consent-confirm]']);
     st = await state(s.page);
     check(
       second.switches.join('|') === 'Advertising (Adsterra):false|Essential:true:fixed' &&
-        second.buttons.join('|') === 'Accept all|Confirm choices' &&
+        footer2.map((b) => b.text).join('|') === 'Accept all|Confirm choices' &&
+        sameLook(footer2) &&
+        second.details === 2 &&
         st.fits &&
         st.focusInside,
-      `${name}: "Manage options" lists Advertising (off) and Essential (always on)`,
-      JSON.stringify(second),
+      `${name}: "Manage options" lists Advertising (off) and Essential (always on), each with "View details"; "Accept all" and "Confirm choices" pinned, same size and colour`,
+      JSON.stringify({ second, footer2 }),
     );
+    // Vendors: only the companies this build uses; a vendor's switch is its purpose's switch.
+    await s.page.click('[data-consent-view="2"] [data-consent-vendors]');
+    await sleep(200);
+    await s.page.click('[data-consent-vendor="ads"]');
+    const third = await s.page.evaluate(() => ({
+      vendors: Array.from(document.querySelectorAll('[data-consent-vendor-card]')).map((el) =>
+        el.getAttribute('data-consent-vendor-card'),
+      ),
+      links: Array.from(document.querySelectorAll('[data-consent-vendor-card] a')).map((a) =>
+        a.getAttribute('href'),
+      ),
+      purpose: document.querySelector('[data-consent-switch="ads"]')!.getAttribute('aria-checked'),
+    }));
+    const footer3 = await pair('3', ['[data-consent-accept-all]', '[data-consent-confirm]']);
+    st = await state(s.page);
+    check(
+      third.vendors.join('|') === 'Adsterra|Cloudflare' &&
+        third.links.length === 2 &&
+        third.links.every((h) => !!h && h.startsWith('https://')) &&
+        third.purpose === 'true' &&
+        sameLook(footer3) &&
+        st.fits &&
+        st.focusInside,
+      `${name}: "Vendor preferences" lists Adsterra and Cloudflare with their privacy policies; the Adsterra switch sets Advertising`,
+      JSON.stringify({ third, footer3 }),
+    );
+    await s.page.click('[data-consent-view="3"] [data-consent-back]');
+    await sleep(150);
     // Confirm with Advertising switched on: ads load, without a reload.
-    await s.page.click('[data-consent-switch="ads"]');
-    await s.page.click('[data-consent-confirm]');
+    await s.page.click('[data-consent-view="2"] [data-consent-confirm]');
     await sleep(600);
     st = await state(s.page);
     check(
@@ -958,19 +1038,19 @@ async function consentChecks(browser: Browser, origin: string) {
     await s.close();
   }
 
-  console.log('\n▶ consent: "Do not consent" and the house banners');
+  console.log('\n▶ consent: refusing and the house banners');
   for (const [name, viewport] of [
     ['desktop', DESKTOP],
     ['360px phone', SMALL],
   ] as const) {
     const s = await from(origin, 'DE', viewport);
-    await s.page.click('[data-consent-decline]');
+    await refuse(s.page);
     await sleep(500);
     await scrollThrough(s.page);
     let st = await state(s.page);
     check(
       st.stored === 'declined' && st.frames === 0 && s.external.length === 0,
-      `${name}: "Do not consent" loads nothing from any outside host`,
+      `${name}: "Manage options" then "Confirm choices" with the switches off loads nothing from any outside host`,
       JSON.stringify({ stored: st.stored, external: s.external }),
     );
     check(
@@ -984,7 +1064,10 @@ async function consentChecks(browser: Browser, origin: string) {
           (el) => el.getClientRects().length > 0,
         ).length,
     );
-    check(hidden === 0, `${name}: rails, the bottom sticky bar and extra sidebar units stay hidden without ads`);
+    check(
+      hidden === 0,
+      `${name}: rails, the bottom sticky bar and extra sidebar units stay hidden without ads`,
+    );
     // Next page view: slots are reserved from first paint, nothing shifts, still no request.
     await s.page.goto(origin + ARTICLE, { waitUntil: 'networkidle0' });
     await scrollThrough(s.page);
@@ -1043,7 +1126,7 @@ async function consentChecks(browser: Browser, origin: string) {
       both.join(),
     );
     await s.page.click('[data-consent-switch="stats"]');
-    await s.page.click('[data-consent-confirm]');
+    await s.page.click('[data-consent-view="2"] [data-consent-confirm]');
     await sleep(600);
     sent = await calls();
     st = await state(s.page);
@@ -1138,7 +1221,7 @@ async function browserChecks(chrome: string) {
     {
       const s = await open(browser, DESKTOP);
       await s.page.goto(ARTICLE, { waitUntil: 'networkidle0' });
-      await s.page.click('[data-consent-decline]');
+      await refuse(s.page);
       await scrollThrough(s.page);
       await s.page.reload({ waitUntil: 'networkidle0' });
       await scrollThrough(s.page);
@@ -1322,7 +1405,11 @@ async function browserChecks(chrome: string) {
       await s.page.click('[data-aw-sticky-close]');
       await sleep(200);
       b = await bar();
-      check(!b.shown && b.space === 0, `${name}: closing removes the bar and its space`, JSON.stringify(b));
+      check(
+        !b.shown && b.space === 0,
+        `${name}: closing removes the bar and its space`,
+        JSON.stringify(b),
+      );
       await s.page.evaluate(() => sessionStorage.removeItem('aw-nofill'));
       await s.page.goto(HOME, { waitUntil: 'networkidle0' });
       await sleep(300);
