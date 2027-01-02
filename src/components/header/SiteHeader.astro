@@ -46,11 +46,11 @@ const samePagePathFor = (loc: Locale) => {
     {/* Logo */}
     <a
       href={localizePath('/', locale)}
-      class="flex items-center gap-2 font-bold text-foreground"
+      class="flex min-w-0 items-center gap-2 font-bold text-foreground"
       aria-label={site.name}
     >
-      <Icon name="lucide:hammer" class="h-6 w-6 text-nav" />
-      <span class="hidden sm:inline">{site.shortName}</span>
+      <Icon name="lucide:hammer" class="h-6 w-6 shrink-0 text-nav" />
+      <span class="truncate">{site.shortName}</span>
     </a>
 
     {/* Desktop nav */}
@@ -77,11 +77,11 @@ const samePagePathFor = (loc: Locale) => {
     </nav>
 
     {/* Right actions */}
-    <div class="ml-auto flex items-center gap-1">
+    <div class="ml-auto flex shrink-0 items-center gap-1">
       {landingLinkEnabled && (
         <a
           href="/landing"
-          class="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-nav"
+          class="hidden h-9 w-11 items-center justify-center rounded-md text-muted-foreground md:inline-flex transition hover:bg-muted hover:text-nav"
           aria-label="About the AnvilWiki template"
           title="About the AnvilWiki template"
         >
@@ -90,12 +90,16 @@ const samePagePathFor = (loc: Locale) => {
       )}
       <SearchButton locale={locale} />
       <ThemeToggle />
-      <LanguageSwitcher locale={locale} pathFor={samePagePathFor} availableLocales={availableLocales} />
+      {/* On phones the languages are in the menu below */}
+      <div class="hidden md:block">
+        <LanguageSwitcher locale={locale} pathFor={samePagePathFor} availableLocales={availableLocales} />
+      </div>
 
       {/* Mobile menu */}
       <details class="relative md:hidden">
         <summary
-          class="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-md text-foreground transition hover:bg-muted"
+          aria-label={nav.menu ?? 'Menu'}
+          class="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-md text-foreground transition hover:bg-muted"
         >
           <Icon name="lucide:menu" class="h-5 w-5" />
         </summary>

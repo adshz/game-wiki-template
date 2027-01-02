@@ -78,6 +78,10 @@ Content layer (src/content, src/locales)                   — fully replace per
 - **Never add** Popunder, Smartlink / Direct Link, Interstitial, Social Bar or anti-adblock code (AdSense forbids pop-unders on the same site; a test in `tests/ads.test.ts` guards this).
 - How-to: `docs/ads.md`. Why each detail is the way it is: `docs/ad-provider-decisions.md`.
 
+### Phones and tablets
+
+`src/components/layout/MobileBase.astro` (last in `<head>`) gives every site 44px controls, menus that close, and a nav that shows it scrolls. After a header, menu, table or fixed-bar change run `pnpm check-mobile dist --verbose`. Rules and fixes: `docs/mobile.md`.
+
 ## Conversational Content Authoring (AI-native page generation)
 
 Fork users drive this template from AI coding agents (ZCode / Claude Code / Codex / Cursor). They should be able to say "write a boss guide from these notes" and get a build-passing MDX page — no scripts required for authoring. Rules for any agent creating content:

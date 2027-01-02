@@ -12,7 +12,9 @@
  * Behavior:
  *   - Header button + Ctrl/Cmd+K opens the <dialog> (native, zero runtime).
  *   - pagefind-ui.js lazy-loads on first open (not in initial bundle).
- *   - Escape closes (native <dialog>).
+ *   - Escape, the Close button or a tap outside closes it.
+ *   - On touch screens it sits near the top and stays above the on-screen keyboard
+ *     (--aw-vvh is the height the keyboard leaves free).
  *
  * All UI text from JSON (Hard Rule 1): search.{placeholder, noResults} + nav.search.
  */
@@ -57,12 +59,12 @@ const placeholder = search.placeholder ?? 'Search...';
     {/* Footer hint bar — keyboard shortcuts + branding */}
     <footer class="search-footer">
       <div class="search-footer-hints">
-        <span class="hint">
+        <button type="button" class="hint search-close" data-search-close>
           <kbd>Esc</kbd>
           {nav.close ?? 'Close'}
-        </span>
-        <span class="hint-divider">·</span>
-        <span class="hint">
+        </button>
+        <span class="hint-divider hint-key">·</span>
+        <span class="hint hint-key">
           <kbd>↵</kbd>
           {nav.search ?? 'Search'}
         </span>
@@ -409,6 +411,47 @@ const placeholder = search.placeholder ?? 'Search...';
   .hint-divider {
     opacity: 0.4;
   }
+  .search-close {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .search-close:hover {
+    color: hsl(var(--foreground));
+  }
+  /* Touch screens: a real Close button, no keyboard hints, and room for the on-screen keyboard. */
+  @media (pointer: coarse), (max-width: 639px), (max-height: 499px) {
+    #search-modal {
+      margin-top: 8px;
+    }
+    .search-shell {
+      max-height: calc(var(--aw-vvh, 100dvh) - 16px);
+    }
+    :global(#search-modal .pagefind-ui__results-area) {
+      max-height: calc(var(--aw-vvh, 100dvh) - 16px - 148px) !important;
+      overscroll-behavior: contain;
+    }
+    .search-footer {
+      padding-block: 4px;
+    }
+    .search-close {
+      min-height: 44px;
+      padding-right: 16px;
+      font-size: 15px;
+      font-weight: 600;
+      color: hsl(var(--foreground));
+    }
+    .search-close kbd,
+    .hint-key {
+      display: none;
+    }
+    :global(#search-modal .pagefind-ui__search-clear) {
+      min-height: 44px !important;
+    }
+  }
   .search-footer-brand {
     display: inline-flex;
     align-items: center;
@@ -484,7 +527,7 @@ const placeholder = search.placeholder ?? 'Search...';
               }
             });
             setTimeout(() => {
-              target.querySelector('input')?.focus();
+              target.querySelector('input')?.focus({ preventScroll: true });
             }, 60);
           } else {
             console.warn('[search] PagefindUI not found on window after loading pagefind-ui.js');
@@ -494,7 +537,7 @@ const placeholder = search.placeholder ?? 'Search...';
         }
       } else {
         setTimeout(() => {
-          modal.querySelector('input')?.focus();
+          modal.querySelector('input')?.focus({ preventScroll: true });
         }, 50);
       }
     };
@@ -507,6 +550,16 @@ const placeholder = search.placeholder ?? 'Search...';
         openModal();
       }
     });
+
+    modal.querySelector('[data-search-close]')?.addEventListener('click', () => modal.close());
+
+    // The on-screen keyboard shrinks only the visual viewport, so 100vh would put results under it.
+    const vv = window.visualViewport;
+    const fit = () => modal.style.setProperty('--aw-vvh', Math.round(vv.height) + 'px');
+    if (vv) {
+      vv.addEventListener('resize', fit);
+      fit();
+    }
 
     // Click outside the inner shell closes the modal (native dialog backdrop click).
     modal.addEventListener('click', (e) => {
