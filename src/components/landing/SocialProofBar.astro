@@ -14,9 +14,9 @@ const { t } = Astro.props;
 <section class="border-y border-border bg-muted/30">
   <div class="mx-auto flex max-w-7xl flex-col items-center gap-4 px-4 py-6 sm:flex-row sm:justify-center sm:gap-8">
     {/* Lighthouse scores */}
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center justify-center gap-3">
       <span class="text-sm font-semibold text-foreground">Lighthouse</span>
-      <div class="flex gap-1.5">
+      <div class="flex flex-wrap gap-1.5">
         {t.socialProof.lighthouse.map((item) => (
           <div class="flex flex-col items-center rounded-md border border-green-500/30 bg-green-500/10 px-2 py-1">
             <span class="text-sm font-bold text-green-600 dark:text-green-400">{item.score}</span>

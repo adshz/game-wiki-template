@@ -1,0 +1,112 @@
+---
+/**
+ * MobileBase: phone and tablet behaviour every wiki shares, whatever its header looks like.
+ *
+ * Put it once, last in <head>. It only changes sizes and behaviour, never colours or fonts, so a site
+ * keeps its own look. `pnpm check-mobile` tests what it promises. Rules and reasons: docs/mobile.md.
+ *
+ *  - header controls, copy buttons and fold-out headings are at least 44px, footer, breadcrumb and
+ *    contents links at least 32px (below 1024px and on
+ *    any touch screen, so an iPad in landscape too)
+ *  - a sideways-scrolling nav fades at the edge that hides more links, and starts at the current page
+ *  - a header <details> menu closes with Escape, a tap outside, or when the screen gets wide; it never
+ *    runs off the screen
+ *  - the header stops sticking on short screens (landscape phones, small iPhones)
+ *  - `anchor` keeps a heading clear of a sticky header when a link jumps to it
+ */
+interface Props {
+  /** Height of the sticky header plus a gap. Leave out when headings already have a scroll-margin. */
+  anchor?: string;
+}
+const { anchor } = Astro.props;
+// :root:not(#_) gives these rules more weight than utility and site classes without !important.
+const css = `
+${anchor ? `@media (min-height:600px){html{scroll-padding-top:${anchor}}}` : ''}
+:where(main){overflow-wrap:break-word}
+@media (max-width:1023.98px),(pointer:coarse){
+:root:not(#_) header:not(main *) :is(a,button,summary){min-height:44px;box-sizing:border-box}
+:root:not(#_) header:not(main *) :is(nav a,button,summary){min-width:44px;flex-shrink:0}
+:root:not(#_) header:not(main *) nav a{padding-block:max(0px,calc((44px - 1lh)/2));text-align:center}
+:root:not(#_) header:not(main *) :is(a,summary){align-content:center}
+:root:not(#_) header details>:not(summary) a{text-align:start}
+:root:not(#_) footer a:not(p a){min-height:32px}
+:root:not(#_) footer a:not(p a,[class*=btn],[class*=button],[class*=play],[class*=flex]),
+:root:not(#_) main nav[aria-label*=readcrumb i] a,
+:root:not(#_) main nav>a:has(+span),
+:root:not(#_) main nav>span+a,
+:root:not(#_) main .toc-nav a{display:inline-block;min-height:32px;min-width:32px;box-sizing:border-box;padding-block:max(0px,calc((32px - 1lh)/2))}
+:root:not(#_) footer button{min-height:44px}
+:root:not(#_) main :is(button[data-copy],button[data-code],button[data-copy-summary],button[class*=copy],button[id*=copy]){min-height:44px;min-width:44px}
+:root:not(#_) main nav a{min-height:32px;align-content:center}
+:root:not(#_) main summary{min-height:44px;align-content:center}
+}
+:root:not(#_) header details[open]>:not(summary){max-height:calc(100vh - var(--aw-menu-top,64px) - 12px);max-height:calc(100dvh - var(--aw-menu-top,64px) - 12px);max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain}
+[data-nav-strip]{--aw-l:0px;--aw-r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--aw-l),#000 calc(100% - var(--aw-r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--aw-l),#000 calc(100% - var(--aw-r)),transparent)}
+[data-nav-strip~=l]{--aw-l:28px}
+[data-nav-strip~=r]{--aw-r:28px}
+@media (max-height:599.98px){:root:not(#_) header:not(main *){position:relative;top:auto}}`.replace(/\n/g, '');
+---
+
+<style is:inline set:html={css}></style>
+<script is:inline>
+  addEventListener('DOMContentLoaded', () => {
+    const header = document.querySelector('header:not(main *)');
+    if (!header) return;
+
+    // Menus: one open at a time; Escape, a tap outside or a wide screen closes them.
+    const menus = [...header.querySelectorAll('details')];
+    const panel = (d) => [...d.children].find((c) => c.tagName !== 'SUMMARY');
+    const close = (d, refocus) => {
+      if (!d.open) return;
+      d.open = false;
+      if (refocus) d.querySelector('summary').focus({ preventScroll: true });
+    };
+    for (const d of menus) {
+      d.addEventListener('toggle', () => {
+        if (!d.open) return;
+        menus.forEach((m) => m !== d && !m.contains(d) && !d.contains(m) && close(m));
+        const p = panel(d);
+        if (!p) return;
+        p.style.translate = '';
+        const r = p.getBoundingClientRect();
+        p.style.setProperty('--aw-menu-top', Math.max(0, Math.round(r.top)) + 'px');
+        const w = document.documentElement.clientWidth;
+        const x = r.left < 8 ? 8 - r.left : r.right > w - 8 ? w - 8 - r.right : 0;
+        if (x) p.style.translate = Math.round(x) + 'px';
+      });
+    }
+    if (menus.length) {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') menus.forEach((d) => close(d, true));
+      });
+      document.addEventListener('pointerdown', (e) => {
+        menus.forEach((d) => d.contains(e.target) || close(d));
+      });
+      addEventListener('resize', () => {
+        menus.forEach((d) => d.open && !d.querySelector('summary').offsetWidth && close(d));
+      });
+    }
+
+    // Sideways-scrolling nav: fade the edge that hides more, start at the current page.
+    for (const el of header.querySelectorAll('nav, nav > *')) {
+      if (el.closest('details') || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+      const mark = () => {
+        const max = el.scrollWidth - el.clientWidth;
+        const v = max < 2 ? '' : (el.scrollLeft > 4 ? 'l ' : '') + (el.scrollLeft < max - 4 ? 'r' : '');
+        if (v.trim()) el.setAttribute('data-nav-strip', v.trim());
+        else el.removeAttribute('data-nav-strip');
+      };
+      const here =
+        el.querySelector('[aria-current]') ||
+        [...el.querySelectorAll('a')].find((a) => a.pathname === location.pathname);
+      if (here && el.scrollWidth > el.clientWidth) {
+        const a = here.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        if (a.right > b.right - 28) el.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+      }
+      el.addEventListener('scroll', mark, { passive: true });
+      addEventListener('resize', mark);
+      mark();
+    }
+  });
+</script>

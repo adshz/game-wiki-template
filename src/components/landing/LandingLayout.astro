@@ -92,7 +92,7 @@ const description = t.description;
           href={landingPath(other)}
           hreflang={other}
           onclick={`localStorage.setItem('landing-lang','${other}')`}
-          class="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:text-nav"
+          class="min-w-11 text-center rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:text-nav"
         >
           {other === 'zh' ? '中文' : 'EN'}
         </a>

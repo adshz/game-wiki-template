@@ -11,6 +11,7 @@
  *
  * Pages should wrap themselves in LocaleLayout (which wraps this), not call this directly.
  */
+import MobileBase from './MobileBase.astro';
 import '~/styles/globals.css';
 import { site, siteUrl } from '~/config/site';
 import { defaultLocale, locales, OG_LOCALE_MAP, type Locale } from '~/i18n/routing';
@@ -387,13 +388,14 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
           .aw-rail-r{right:calc(50% - var(--aw-content-w,80rem)/2 - 184px)}
         }
         .aw-sticky,.aw-sticky-space{display:none}
-        html.aw-ads-on.aw-sticky-on{--aw-sticky-h:79px;--aw-sticky-lift:107px}
+        html.aw-ads-on.aw-sticky-on{--aw-sticky-h:79px;--aw-sticky-lift:115px}
         html.aw-ads-on.aw-sticky-on .aw-sticky-space{display:block;height:calc(var(--aw-sticky-h) + env(safe-area-inset-bottom,0px))}
-        html.aw-ads-on.aw-sticky-on .aw-sticky{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:4px 0;box-sizing:border-box;height:calc(var(--aw-sticky-h) + env(safe-area-inset-bottom,0px));border-top:1px solid hsl(var(--border));background:hsl(var(--background));transform:translateY(calc(100% + 30px));transition:transform .2s ease-out}
+        html.aw-ads-on.aw-sticky-on .aw-sticky{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:4px 0;box-sizing:border-box;height:calc(var(--aw-sticky-h) + env(safe-area-inset-bottom,0px));border-top:1px solid hsl(var(--border));background:hsl(var(--background));transform:translateY(calc(100% + 38px));transition:transform .2s ease-out}
         html.aw-ads-on.aw-sticky-on .aw-sticky.aw-drawn{transform:none}
-        .aw-sticky-close{position:absolute;right:8px;top:-28px;display:flex;align-items:center;justify-content:center;width:36px;height:28px;border:1px solid hsl(var(--border));border-bottom:0;border-radius:6px 6px 0 0;background:hsl(var(--background));color:hsl(var(--muted-foreground));cursor:pointer}
+        .aw-sticky-close{position:absolute;right:8px;top:-36px;display:flex;align-items:center;justify-content:center;width:44px;height:36px;border:1px solid hsl(var(--border));border-bottom:0;border-radius:6px 6px 0 0;background:hsl(var(--background));color:hsl(var(--muted-foreground));cursor:pointer}
         .aw-sticky-close:hover{color:hsl(var(--foreground))}
-        @media (min-width:768px){html.aw-ads-on.aw-sticky-on{--aw-sticky-h:119px;--aw-sticky-lift:147px}}
+        @media (min-width:768px) and (min-height:500px){html.aw-ads-on.aw-sticky-on{--aw-sticky-h:119px;--aw-sticky-lift:155px}}
+        @media (min-width:768px) and (max-height:499.98px){.aw-sticky>.md\\:block{display:none}.aw-sticky>.md\\:hidden{display:block}}
         @media (prefers-reduced-motion:reduce){html.aw-ads-on.aw-sticky-on .aw-sticky{transition:none}}
       `} />
       <script is:inline>
@@ -475,6 +477,7 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
         });
       })();
     </script>
+    <MobileBase />
   </head>
   <body class="min-h-screen bg-background text-foreground antialiased">
     <slot />
