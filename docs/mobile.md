@@ -33,6 +33,8 @@ the engine of the iPhone. `--all` opens every page, `--engine chromium` is for A
 | --- | --- |
 | `page-sideways` | Something is wider than the screen: give the grid column `minmax(0, 1fr)`, the flex child `min-width: 0`, or the table a wrapper that scrolls |
 | `header-overlap` | Put the links on a second row at that width |
+| `header-off-screen` | The row is too full for a small phone: hide the tagline or shorten the site name there |
+| `header-off-centre` | The name uses `align-items: baseline`: give it `min-height: 0` and `padding-block: calc((44px - 1lh) / 2)` |
 | `header-tap`, `copy-tap`, `small-tap` | `min-height`; links inside a sentence don't count |
 | `anchor-hidden` | `anchor` on `<MobileBase>` |
 | `bars-cover`, `header-tall` | Header and bottom bars take over 28% of the height: don't let both stick |

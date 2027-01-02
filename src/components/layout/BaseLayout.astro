@@ -395,6 +395,7 @@ const privacyLabel = footerStrings.privacyPolicy ?? 'Privacy Policy';
         .aw-sticky-close{position:absolute;right:8px;top:-36px;display:flex;align-items:center;justify-content:center;width:44px;height:36px;border:1px solid hsl(var(--border));border-bottom:0;border-radius:6px 6px 0 0;background:hsl(var(--background));color:hsl(var(--muted-foreground));cursor:pointer}
         .aw-sticky-close:hover{color:hsl(var(--foreground))}
         @media (min-width:768px) and (min-height:500px){html.aw-ads-on.aw-sticky-on{--aw-sticky-h:119px;--aw-sticky-lift:155px}}
+        @media (min-width:768px) and (max-height:499.98px){.aw-sticky>.md\\:block{display:none}.aw-sticky>.md\\:hidden{display:block}}
         @media (prefers-reduced-motion:reduce){html.aw-ads-on.aw-sticky-on .aw-sticky{transition:none}}
       `} />
       <script is:inline>
